@@ -1,0 +1,10 @@
+spring:
+  application:
+    name: youth-policy-bot
+  ai:
+    ollama:
+      base-url: http://localhost:11434
+      chat:
+        model: qwen3:1.7b
+        think: false
+        num-predict: 300
