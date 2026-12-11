@@ -5,7 +5,7 @@
 - 표본: `pageSize=50`으로 1·40·80페이지 각 50건, 총 150건 (`docs/sample/`, git 제외)
 - 재현: `java -jar build/libs/...jar --spring.profiles.active=sample --spring.main.web-application-type=none [--category-probe]`
 
-> 150건 표본 기준 추정이 많다. 코드 의미는 코드정의서를 받으면 확정한다.
+> 분포는 150건 표본 기준 추정이다. 코드 의미는 코드정의서(`docs/API코드정보.xlsx`)로 확정했고, 코드 목록은 [codes.md](codes.md)에 정리했다.
 
 ## 1. 응답 구조
 
@@ -66,17 +66,21 @@
 
 - 추정: 이름과 반대로 `Y` = 연령 제한 없음, `N` = 제한 있음일 가능성이 높다. 제한 없음 표시(0/0, 전 연령, 빈 값)가 모두 Y에만 나온다.
 - 그러나 Y인데 실제 범위가 있는 경우가 61건이라 플래그만으로 판단할 수 없다.
+- 코드정의서에도 `sprtTrgtAgeLmtYn` 정의가 없어 의미는 **미확정**으로 남긴다.
 - **결정**: 플래그는 원본 보존, 필터는 min/max가 실제 범위일 때만 사용.
 
 ## 5. 소득: `earnCndSeCd` × `earnMinAmt` / `earnMaxAmt`
 
-| earnCndSeCd | Min / Max | 건수 | 추정 의미 |
+| earnCndSeCd | Min / Max | 건수 | 의미 (코드정의서 확정) |
 |---|---|---|---|
-| 0043001 | 0 / 0 | 114 | 소득 무관 (0 = 제한 없음) |
-| 0043001 | 빈 값 / 빈 값 | 8 (p80) | 소득 무관 |
-| 0043002 | 빈 값 / 5000, 7500, 20000 | 5 (p80) | 연소득 상한, 단위 만 원 추정 |
-| 0043003 | 0 / 0 | 21 | 기타: 조건이 `earnEtcCn` 본문에 있음 (예: "기준중위소득 48% 이하") |
+| 0043001 무관 | 0 / 0 | 114 | 소득 무관 (0 = 제한 없음) |
+| 0043001 무관 | 빈 값 / 빈 값 | 8 (p80) | 소득 무관 |
+| 0043002 연소득 | 빈 값 / 5000, 7500, 20000 | 5 (p80) | 연소득 상한 |
+| 0043003 기타 | 0 / 0 | 21 | 조건이 `earnEtcCn` 본문에 있음 (예: "기준중위소득 48% 이하") |
 | 빈 값 | 빈 값 | 2 | 미상 |
+
+- 금액 단위는 코드정의서에 없지만 **만 원**으로 사실상 확정: 주거안정월세대출 5000(연소득 5천만 원), 신혼부부 전용 전세자금 7500(7,500만 원)이 실제 기준과 일치.
+- 단, 금액 필드와 본문이 다른 경우가 있다: 신생아 특례 대출은 `earnMaxAmt=20000`(2억)인데 본문은 "부부합산 연소득 1.3억원 이하". 답변에는 본문 조건도 함께 근거로 넣는다.
 
 ## 6. 지역: `zipCd`
 
@@ -92,13 +96,14 @@
 
 ## 7. 신청기간: `aplyYmd` × `aplyPrdSeCd`
 
-| aplyPrdSeCd | aplyYmd | 건수 | p1 / p40 / p80 | 추정 의미 |
+| aplyPrdSeCd | aplyYmd | 건수 | p1 / p40 / p80 | 의미 (코드정의서 확정) |
 |---|---|---|---|---|
-| 0057001 | `YYYYMMDD ~ YYYYMMDD` | 65 | 33 / 16 / 16 | 특정 기간 |
-| 0057002 | 빈 값 | 42 | 13 / 19 / 10 | 상시 모집 |
-| 0057003 | 빈 값 | 43 | 4 / 15 / 24 | 마감 또는 미정 (오래될수록 증가) |
+| 0057001 | `YYYYMMDD ~ YYYYMMDD` | 65 | 33 / 16 / 16 | 특정기간 |
+| 0057002 | 빈 값 | 42 | 13 / 19 / 10 | 상시 |
+| 0057003 | 빈 값 | 43 | 4 / 15 / 24 | 마감 (오래될수록 증가) |
 
 코드와 형식이 완전히 대응. 날짜 형식은 한 가지뿐.
+사업기간 `bizPrdSeCd`는 0056001 특정기간(65건), 0056002 기타(85건).
 
 ## 8. 텍스트 길이 (자)
 
@@ -118,6 +123,10 @@
 - 쉼표 다중값 코드: `jobCd`, `schoolCd`, `sbizCd`, `lclsfNm`. 같은 값 중복도 있음 (`일자리,일자리`, `교육･직업훈련,교육･직업훈련`).
 - 날짜 형식 두 가지: `*Ymd`는 `YYYYMMDD` 또는 공백 8칸, `frstRegDt`/`lastMdfcnDt`는 `yyyy-MM-dd HH:mm:ss`.
 - 분류명이 시기별로 다르고 가운뎃점은 반각 `･`(U+FF65). API 필터는 부분 일치.
+- **코드정의서는 최근 분류 개편을 반영하지 못했다.** 대분류는 옛 표기(교육, 복지문화, 참여권리)만 있고, 최근 정책은 교육･직업훈련, 금융･복지･문화, 참여･기반을 쓴다. 코드표 표기와 일치하는 정책: p1 23/50, p40 24/50, p80 47/50.
+- 중분류 중 코드표에 없는 값: `문화활동 및 생활지원`(12건), `온·오프라인교육 `(2건, 끝 공백 포함). 키워드는 `청년참여/활동` 2건만 코드표 밖.
+- **대분류와 중분류는 같은 순서의 짝**이다 (예: `일자리,일자리` / `취업,창업`). 대분류 중복은 중분류마다 상위 분류가 붙어서 생긴다.
+- 코드 11종의 샘플 값은 모두 코드정의서 범위 안. 요건 코드 4종(`plcyMajorCd`, `jobCd`, `schoolCd`, `sbizCd`)은 84~98%가 "제한없음".
 
 ---
 
@@ -126,10 +135,12 @@
 ### 원칙
 
 1. **SQL 필터는 조건이 확실히 안 맞을 때만 제외한다.** 값이 없거나 해석이 애매하면 남기고, LLM이 본문 조건을 안내하게 한다.
-2. **소득**: `earnCndSeCd = 0043003`이면 금액이 0이어도 소득 조건이 있다고 본다. `earnEtcCn`을 임베딩 텍스트와 답변 근거에 포함한다.
-3. **나이**: `sprtTrgtAgeLmtYn`은 원본 보존만 하고 필터에 쓰지 않는다. min/max가 실제 범위일 때만 필터에 사용한다.
-4. 원본 응답(`raw_json`)을 보존해, 해석 규칙이 바뀌어도 다시 수집하지 않고 재변환할 수 있게 한다.
-5. 공백만 있는 값은 NULL. 숫자·날짜는 문자열에서 파싱하고, 실패하면 NULL + 경고 로그.
+2. **사용자가 말한 조건만 필터에 쓴다.** 나이·지역·소득·결혼 여부는 사용자가 질문이나 대화에서 명시했을 때만 해당 필터를 적용한다. 추정하거나 기본값을 넣지 않는다. 예외는 신청기간(마감 제외)뿐이며, 이는 사용자 조건이 아니라 오늘 날짜 기준이다.
+3. **소득**: `earnCndSeCd = 0043003`(기타)이면 금액이 0이어도 소득 조건이 있다고 본다. `earnEtcCn`을 임베딩 텍스트와 답변 근거에 포함한다.
+4. **나이**: `sprtTrgtAgeLmtYn`은 원본 보존만 하고 필터에 쓰지 않는다. min/max가 실제 범위일 때만 필터에 사용한다.
+5. 원본 응답(`raw_json`)을 보존해, 해석 규칙이 바뀌어도 다시 수집하지 않고 재변환할 수 있게 한다.
+6. 공백만 있는 값은 NULL. 숫자·날짜는 문자열에서 파싱하고, 실패하면 NULL + 경고 로그.
+7. 요건 코드(`job_cd` 등)는 "제한없음" 코드(목록은 [codes.md](codes.md))면 조건 없음, 여러 값이면 "이 중 하나에 해당"(OR)으로 해석한다.
 
 ### `policy` (정책 1건 = 1행)
 
@@ -137,21 +148,20 @@
 |---|---|---|
 | plcy_no | VARCHAR PK | `plcyNo` |
 | plcy_nm, plcy_kywd_nm | VARCHAR | |
-| lclsf_nm_raw | VARCHAR | `lclsfNm` 원본 |
-| lclsf_nm | VARCHAR | 정규화 분류 (아래 규칙), 여러 개면 쉼표 |
-| mclsf_nm | VARCHAR | 원본 (시기별 차이 미분석) |
+| lclsf_nm_raw, mclsf_nm_raw | VARCHAR | `lclsfNm`, `mclsfNm` 원본 |
+| lclsf_nm, mclsf_nm | VARCHAR | (대분류, 중분류) 쌍으로 정규화 (아래 규칙), 여러 쌍이면 같은 순서로 쉼표 |
 | plcy_expln_cn, plcy_sprt_cn | TEXT | 임베딩 원문 |
 | add_aply_qlfc_cnd_cn, ptcp_prp_trgt_cn | TEXT | 임베딩 원문, 답변 근거 |
 | min_age, max_age | INT NULL | 0/0, 빈 값, (≤1 ~ ≥99)이면 둘 다 NULL = 제한 없음 |
 | age_lmt_yn | CHAR(1) | 원본 보존 (필터 미사용) |
 | earn_cnd_se_cd | VARCHAR | `earnCndSeCd` |
-| earn_max_amt | INT NULL | 0043002일 때만 값 (만 원 추정), 그 외 NULL |
+| earn_max_amt | INT NULL | 0043002일 때만 값 (단위 만 원), 그 외 NULL |
 | earn_etc_cn | TEXT | `earnEtcCn`, 0043003이면 임베딩·답변 근거에 포함 |
-| mrg_stts_cd | VARCHAR | |
+| mrg_stts_cd | VARCHAR | 0055001 기혼, 0055002 미혼, 0055003 제한없음, 빈 값 → NULL |
 | aply_prd_se_cd | VARCHAR | |
 | aply_bgng_ymd, aply_end_ymd | DATE NULL | `aplyYmd`를 `~`로 분리 |
 | biz_prd_bgng_ymd, biz_prd_end_ymd | DATE NULL | 공백 8칸 → NULL |
-| job_cd, school_cd, sbiz_cd, plcy_major_cd | VARCHAR | 쉼표 원문 (필터에 쓸 때 별도 테이블로 분리) |
+| job_cd, school_cd, sbiz_cd, plcy_major_cd | VARCHAR | 쉼표 원문 (필터에 쓸 때 별도 테이블로 분리), 원칙 7로 해석 |
 | sprvsn_inst_cd_nm, oper_inst_cd_nm | VARCHAR | |
 | plcy_aply_mthd_cn, sbmsn_dcmnt_cn, srng_mthd_cn, etc_mttr_cn | TEXT | 답변 근거 |
 | aply_url_addr, ref_url_addr1, ref_url_addr2 | VARCHAR | |
@@ -168,43 +178,63 @@
 
 정책당 최대 256개라 쉼표 문자열로는 필터를 걸 수 없어 분리. 4000건이면 약 13만 행으로 추정(150건에 5,043개).
 
-### `lclsfNm` 정규화 규칙
+### 분류(`lclsfNm`, `mclsfNm`) 정규화 규칙
 
-1. 쉼표로 분리 → 앞뒤 공백 제거 → 중복 제거
-2. 가운뎃점 통일: `･`(U+FF65), `・`(U+30FB), `·`(U+00B7), `ㆍ`(U+318D) → 비교용으로 제거
-3. 아래 표로 표준 분류에 매핑 (현행 5개 분류 기준)
+표준명은 코드정의서 표기를 따른다 (대분류 5개, 중분류 17개, [codes.md](codes.md)).
 
-| 원본 표기 | 표준 분류 |
+1. 두 필드를 각각 쉼표로 분리해 같은 순서끼리 (대분류, 중분류) 쌍으로 묶는다. 개수가 다르면 원본 유지 + 경고 로그.
+2. 각 값의 앞뒤 공백 제거.
+3. 가운뎃점 4종 `･`(U+FF65), `・`(U+30FB), `·`(U+00B7), `ㆍ`(U+318D)과 공백은 비교할 때만 무시.
+4. 아래 표로 표준명에 매핑.
+5. **쌍 단위**로 중복 제거 (`일자리,일자리` / `취업,취업` → (일자리, 취업) 1개).
+6. 표에 없는 값은 원본을 그대로 쓰고 경고 로그를 남긴다 (수집 후 목록을 보고 표에 추가).
+7. 분류 필터가 필요해지면 `policy_category(plcy_no, lclsf_nm, mclsf_nm)`로 분리.
+
+| 대분류 원본 표기 | 표준 대분류 |
 |---|---|
 | 일자리 | 일자리 |
 | 주거 | 주거 |
 | 교육･직업훈련, 교육 | 교육 |
 | 금융･복지･문화, 복지문화 | 복지문화 |
-| 참여･기반, 참여권리 | 참여 |
+| 참여･기반, 참여권리 | 참여권리 |
 
-4. 표에 없는 값은 원본을 그대로 쓰고 경고 로그를 남긴다 (수집 후 목록을 보고 표에 추가).
-5. 정규화 결과가 여러 개면 쉼표로 저장. 분류 필터가 필요해지면 `policy_category(plcy_no, category)`로 분리.
+| 중분류 원본 표기 (코드표에 없는 것만) | 표준 중분류 |
+|---|---|
+| 문화활동 및 생활지원 | 문화활동 |
+| 온·오프라인교육 | 온라인교육 |
 
-### SQL 필터 규칙 (원칙 1 적용)
+나머지 중분류는 코드표 표기와 같아 공백 제거만 한다.
 
-| 조건 | 제외하는 경우 (확실히 안 맞음) | 남기는 경우 (LLM이 안내) |
-|---|---|---|
-| 나이 | min_age/max_age가 있고 사용자 나이가 범위 밖 | min/max NULL, 사용자 나이 모름 |
-| 지역 | 정책에 지역이 있고 사용자 지역 코드가 목록에 없음 | 지역 없음, 사용자 지역 모름 |
-| 소득 | 0043002이고 `earn_max_amt` < 사용자 연소득 | 0043001, 0043003(본문 조건), 금액 NULL, 사용자 소득 모름 |
-| 신청기간 | `aply_end_ymd` < 오늘 (마감 확정) | 0057002(상시), 0057003(의미 미확정), 날짜 NULL |
-| 결혼·학력·취업 등 | 제외하지 않음 | 본문과 코드를 근거로 LLM이 안내 |
+### SQL 필터 규칙 (원칙 1·2 적용)
+
+사용자 조건 필터는 **사용자가 그 조건을 말했을 때만** WHERE 절에 넣는다. 말하지 않은 조건은 필터 없이 모두 남긴다.
+
+| 조건 | 적용 시점 | 제외하는 경우 (확실히 안 맞음) | 남기는 경우 (LLM이 안내) |
+|---|---|---|---|
+| 나이 | 사용자가 나이를 말했을 때 | min_age/max_age가 있고 사용자 나이가 범위 밖 | min/max NULL |
+| 지역 | 사용자가 지역을 말했을 때 | 정책에 지역이 있고 사용자 지역 코드가 목록에 없음 | 정책에 지역 없음 |
+| 소득 | 사용자가 연소득을 말했을 때 | 0043002(연소득)이고 `earn_max_amt` < 사용자 연소득 | 0043001(무관), 0043003(기타, 본문 조건), 금액 NULL |
+| 결혼 | 사용자가 결혼 여부를 말했을 때 | 사용자 미혼 + 0055001(기혼 대상), 사용자 기혼 + 0055002(미혼 대상) | 0055003(제한없음), NULL |
+| 신청기간 | **항상** (오늘 날짜 기준) | 0057003(마감) 또는 `aply_end_ymd` < 오늘 | 0057002(상시), 날짜 NULL |
+| 학력·취업·전공·특화 | 적용 안 함 | 제외하지 않음 | 본문과 코드를 근거로 LLM이 안내 |
 
 ```sql
--- 예: 36세, 서울 강남구(11680), 연소득 3000만 원
+-- 예: "36살 미혼이고 서울 강남구 살아, 연소득 3000만 원" → 네 조건 모두 말했으므로 전부 적용
+-- 사용자가 말하지 않은 조건의 줄은 WHERE 절에서 뺀다
 SELECT p.* FROM policy p
-WHERE (p.min_age IS NULL OR p.min_age <= 36)
-  AND (p.max_age IS NULL OR p.max_age >= 36)
-  AND (p.earn_cnd_se_cd <> '0043002' OR p.earn_max_amt IS NULL OR p.earn_max_amt >= 3000)
-  AND (p.aply_end_ymd IS NULL OR p.aply_end_ymd >= CURRENT_DATE)
+WHERE p.aply_prd_se_cd IS DISTINCT FROM '0057003'                                       -- 항상
+  AND (p.aply_end_ymd IS NULL OR p.aply_end_ymd >= CURRENT_DATE)                        -- 항상
+  AND (p.min_age IS NULL OR p.min_age <= 36)                                            -- 나이
+  AND (p.max_age IS NULL OR p.max_age >= 36)                                            -- 나이
+  AND (p.earn_cnd_se_cd IS DISTINCT FROM '0043002' OR p.earn_max_amt IS NULL
+       OR p.earn_max_amt >= 3000)                                                       -- 소득
+  AND p.mrg_stts_cd IS DISTINCT FROM '0055001'                                          -- 결혼(미혼)
   AND (NOT EXISTS (SELECT 1 FROM policy_region r WHERE r.plcy_no = p.plcy_no)
-       OR EXISTS (SELECT 1 FROM policy_region r WHERE r.plcy_no = p.plcy_no AND r.zip_cd = '11680'));
+       OR EXISTS (SELECT 1 FROM policy_region r WHERE r.plcy_no = p.plcy_no AND r.zip_cd = '11680')); -- 지역
 ```
+
+- 소득 필터는 금액 필드 기준이다. 금액과 본문이 다를 수 있으므로(§5), 남은 정책의 답변에는 본문 소득 조건도 근거로 넣는다.
+- `IS DISTINCT FROM`은 NULL을 "다르다"로 처리해 NULL 정책을 남긴다 (DB에 따라 `(col IS NULL OR col <> ...)`로 대체).
 
 ### 임베딩 텍스트 (정책 1건 = 청크 1개)
 
@@ -217,7 +247,8 @@ WHERE (p.min_age IS NULL OR p.min_age <= 36)
 소득: 무관 | 연소득 {earn_max_amt}만 원 이하 | {earn_etc_cn}   ← 0043003이면 earn_etc_cn 필수
 추가자격: {add_aply_qlfc_cnd_cn}
 참여제한: {ptcp_prp_trgt_cn}
-신청기간: {aply_bgng_ymd}~{aply_end_ymd} | 상시 | 확인 필요
+결혼: 기혼 | 미혼 | (제한없음이면 줄 생략)
+신청기간: {aply_bgng_ymd}~{aply_end_ymd} | 상시
 ```
 
 - 빈 항목은 줄을 생략. 메타데이터에 `plcy_no`를 넣어 SQL 필터 결과와 연결한다.
@@ -225,7 +256,8 @@ WHERE (p.min_age IS NULL OR p.min_age <= 36)
 
 ### 미결 사항
 
-- 코드정의서 확인 후 확정: `sprtTrgtAgeLmtYn`, `earnCndSeCd`, `aplyPrdSeCd`(특히 0057003), `earnMaxAmt` 단위.
+- `sprtTrgtAgeLmtYn` 의미: 코드정의서에도 없음. 필터에 쓰지 않으므로 설계 영향 없음.
+- 금액 필드와 본문 소득 조건이 다른 정책의 비율 (신생아 특례 대출 사례). 전체 수집 후 확인.
 - 필터 조회에도 상한이 있는지 (`일자리` 정확히 1500건).
-- `mclsfNm` 시기별 표기 차이 (미분석).
+- 코드표에 없는 분류·키워드 표기가 더 있는지 (전체 수집 후 경고 로그로 확인).
 - DB 종류 선택 (4단계에서 결정).
