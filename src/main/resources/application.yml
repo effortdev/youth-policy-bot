@@ -3,6 +3,10 @@ spring:
     name: youth-policy-bot
   config:
     import: optional:file:.env[.properties]
+  datasource:
+    url: jdbc:postgresql://localhost:5433/youth_policy
+    username: youth
+    password: ${DB_PASSWORD:}
   ai:
     ollama:
       base-url: http://localhost:11434

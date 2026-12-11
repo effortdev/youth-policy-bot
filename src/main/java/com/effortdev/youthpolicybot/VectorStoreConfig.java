@@ -8,7 +8,6 @@ import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.reader.markdown.MarkdownDocumentReader;
 import org.springframework.ai.reader.markdown.config.MarkdownDocumentReaderConfig;
 import org.springframework.ai.vectorstore.SimpleVectorStore;
-import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,7 +18,7 @@ import org.springframework.core.io.Resource;
 public class VectorStoreConfig {
 
     @Bean
-    public VectorStore vectorStore(EmbeddingModel embeddingModel,
+    public SimpleVectorStore vectorStore(EmbeddingModel embeddingModel,
             @Value("classpath:docs/하늘시_청년지원사업_안내_가상.md") Resource doc) {
         List<Document> read = new MarkdownDocumentReader(doc, MarkdownDocumentReaderConfig.defaultConfig()).get();
 

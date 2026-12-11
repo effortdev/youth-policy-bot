@@ -5,6 +5,7 @@ import java.util.List;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
 import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.SimpleVectorStore;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.stereotype.Service;
 
@@ -16,7 +17,7 @@ public class RagService {
     private final ChatClient chatClient;
     private final VectorStore vectorStore;
 
-    public RagService(ChatClient.Builder builder, VectorStore vectorStore) {
+    public RagService(ChatClient.Builder builder, SimpleVectorStore vectorStore) {
         this.vectorStore = vectorStore;
         this.chatClient = builder
                 .defaultSystem("너는 한국 청년정책 안내 상담원이야. "
