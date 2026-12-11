@@ -13,6 +13,7 @@ public class ChatController {
 
     private final ChatService chatService;
     private final RagService ragService;
+    private final PolicyAnswerService policyAnswerService;
 
     @GetMapping("/api/chat")
     public String chat(@RequestParam String message) {
@@ -27,5 +28,20 @@ public class ChatController {
     @GetMapping("/api/search")
     public List<RagService.SearchResult> search(@RequestParam String message) {
         return ragService.search(message);
+    }
+
+    @GetMapping("/api/policy")
+    public String policy(@RequestParam String message) {
+        return policyAnswerService.ask(message);
+    }
+
+    @GetMapping("/api/policy/extract")
+    public PolicyAnswerService.Extraction extract(@RequestParam String message) {
+        return policyAnswerService.extract(message);
+    }
+
+    @GetMapping("/api/policy/search")
+    public PolicyAnswerService.SearchResponse policySearch(@RequestParam String message) {
+        return policyAnswerService.search(message);
     }
 }

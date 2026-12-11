@@ -73,7 +73,9 @@ public class PolicyNormalizer {
         }
 
         String earnCode = code(raw, "earnCndSeCd", warnings);
-        Integer earnMax = Policy.EARN_ANNUAL.equals(earnCode) ? positive(integer(raw, "earnMaxAmt", warnings)) : null;
+        boolean annual = Policy.EARN_ANNUAL.equals(earnCode);
+        Integer earnMin = annual ? positive(integer(raw, "earnMinAmt", warnings)) : null;
+        Integer earnMax = annual ? positive(integer(raw, "earnMaxAmt", warnings)) : null;
 
         LocalDate[] aply = applyPeriod(s.apply("aplyYmd"), warnings);
         String[] categories = categories(s.apply("lclsfNm"), s.apply("mclsfNm"), warnings);
@@ -83,7 +85,7 @@ public class PolicyNormalizer {
                 s.apply("lclsfNm"), s.apply("mclsfNm"), categories[0], categories[1],
                 s.apply("plcyExplnCn"), s.apply("plcySprtCn"), s.apply("addAplyQlfcCndCn"), s.apply("ptcpPrpTrgtCn"),
                 minAge, maxAge, s.apply("sprtTrgtAgeLmtYn"),
-                earnCode, earnMax, s.apply("earnEtcCn"),
+                earnCode, earnMin, earnMax, s.apply("earnEtcCn"),
                 code(raw, "mrgSttsCd", warnings), code(raw, "aplyPrdSeCd", warnings), aply[0], aply[1],
                 ymd(raw, "bizPrdBgngYmd", warnings), ymd(raw, "bizPrdEndYmd", warnings),
                 s.apply("jobCd"), s.apply("schoolCd"), s.apply("sbizCd"), s.apply("plcyMajorCd"),

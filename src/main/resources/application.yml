@@ -19,3 +19,7 @@ spring:
 
 youthcenter:
   api-key: ${YOUTHCENTER_API_KEY:}
+
+youth:
+  # 조건 추출 모델 (실험 3에서 gemma3:4b 선택). 실행 인자 --youth.extract-model=qwen3:1.7b 로 바꿀 수 있다
+  extract-model: gemma3:4b

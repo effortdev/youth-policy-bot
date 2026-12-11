@@ -72,6 +72,19 @@ class PolicyNormalizerTest {
     }
 
     @Test
+    void annualIncomeKeepsMinAmountAndNeverDropsTheIncomeLine() {
+        Policy range = policy(Map.of("earnCndSeCd", "0043002", "earnMinAmt", "1000", "earnMaxAmt", "5000"));
+        Policy minOnly = policy(Map.of("earnCndSeCd", "0043002", "earnMinAmt", "1000", "earnMaxAmt", "0"));
+        Policy noAmount = policy(Map.of("earnCndSeCd", "0043002", "earnMinAmt", "0", "earnMaxAmt", "0"));
+
+        assertThat(range.earnMinAmt()).isEqualTo(1000);
+        assertThat(policy(Map.of("earnCndSeCd", "0043001", "earnMinAmt", "1000")).earnMinAmt()).isNull();
+        assertThat(range.embeddingText()).contains("소득: 연소득 1000만~5000만 원");
+        assertThat(minOnly.embeddingText()).contains("소득: 연소득 1000만 원 이상");
+        assertThat(noAmount.embeddingText()).contains("소득: 소득 조건 있음 (세부 내용 확인 필요)");
+    }
+
+    @Test
     void applyPeriodIsSplitIntoTwoDates() {
         Policy p = policy(Map.of("aplyPrdSeCd", "0057001", "aplyYmd", "20260119 ~ 20260209"));
 

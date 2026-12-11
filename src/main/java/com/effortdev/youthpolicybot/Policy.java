@@ -22,6 +22,7 @@ public record Policy(
         Integer maxAge,
         String ageLmtYn,
         String earnCndSeCd,
+        Integer earnMinAmt,
         Integer earnMaxAmt,
         String earnEtcCn,
         String mrgSttsCd,
@@ -87,11 +88,22 @@ public record Policy(
         }
         return switch (earnCndSeCd) {
             case EARN_ANY -> "무관";
-            case EARN_ANNUAL -> joinNonNull(earnMaxAmt == null ? null : "연소득 " + earnMaxAmt + "만 원 이하", earnEtcCn);
+            case EARN_ANNUAL -> joinNonNull(annualText(), earnEtcCn);
             // 0043003(기타): 금액이 0이어도 조건이 있다. 본문이 비어 있으면 확인이 필요하다고 남긴다.
             case EARN_ETC -> earnEtcCn != null ? earnEtcCn : "소득 조건 있음 (세부 내용 확인 필요)";
             default -> earnEtcCn;
         };
+    }
+
+    /** 0043002(연소득): 금액이 없어도 조건이 있으므로 소득 줄을 빼지 않는다. */
+    private String annualText() {
+        if (earnMinAmt != null && earnMaxAmt != null) {
+            return "연소득 " + earnMinAmt + "만~" + earnMaxAmt + "만 원";
+        }
+        if (earnMaxAmt != null) {
+            return "연소득 " + earnMaxAmt + "만 원 이하";
+        }
+        return earnMinAmt != null ? "연소득 " + earnMinAmt + "만 원 이상" : "소득 조건 있음 (세부 내용 확인 필요)";
     }
 
     private String applyPeriodText() {

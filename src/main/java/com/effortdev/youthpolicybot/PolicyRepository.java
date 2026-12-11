@@ -1,7 +1,9 @@
 package com.effortdev.youthpolicybot;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
@@ -50,6 +52,60 @@ public class PolicyRepository {
                     OR p.embedded_mdfcn_dt IS DISTINCT FROM p.last_mdfcn_dt
                  ORDER BY p.plcy_no
                 """).query(Policy.class).list();
+    }
+
+    public record PolicyHit(String plcyNo, String plcyNm, String content, double distance) {
+    }
+
+    /**
+     * SQL 필터 + 벡터 거리 정렬을 쿼리 하나로. 사용자가 말하지 않은 조건은 WHERE에 넣지 않는다.
+     * 마감(0057003)과 종료일이 지난 정책은 항상 제외한다.
+     */
+    // ponytail: 필터 후 전체 거리 계산(HNSW 미사용). 4,000건은 수 ms. 수만 건이면 hnsw.iterative_scan 검토.
+    public List<PolicyHit> search(PolicyFilter f, float[] queryEmbedding, int topK) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT p.plcy_no, p.plcy_nm, v.content, v.embedding <=> CAST(:q AS vector) AS distance
+                  FROM policy p JOIN policy_vector v ON v.id = p.plcy_no
+                 WHERE p.aply_prd_se_cd IS DISTINCT FROM '0057003'
+                   AND (p.aply_end_ymd IS NULL OR p.aply_end_ymd >= CURRENT_DATE)
+                """);
+        Map<String, Object> params = new HashMap<>();
+        params.put("q", Arrays.toString(queryEmbedding));
+        if (f.age() != null) {
+            sql.append(" AND (p.min_age IS NULL OR p.min_age <= :age) AND (p.max_age IS NULL OR p.max_age >= :age)");
+            params.put("age", f.age());
+        }
+        if (!f.regionPatterns().isEmpty()) {
+            // 지역 행이 없는 정책은 지역 조건을 모르므로 남긴다
+            sql.append("""
+                     AND (NOT EXISTS (SELECT 1 FROM policy_region r WHERE r.plcy_no = p.plcy_no)
+                          OR EXISTS (SELECT 1 FROM policy_region r
+                                      WHERE r.plcy_no = p.plcy_no AND r.zip_cd LIKE ANY (ARRAY[:zips])))
+                    """);
+            params.put("zips", f.regionPatterns());
+        }
+        if (f.married() != null) {
+            // 기혼이면 미혼 대상(0055002)을, 미혼이면 기혼 대상(0055001)을 뺀다
+            sql.append(" AND p.mrg_stts_cd IS DISTINCT FROM :excludedMrg");
+            params.put("excludedMrg", f.married() ? "0055002" : "0055001");
+        }
+        if (f.jobCode() != null) {
+            // 제한없음(0013010)·기타(0013009)·미입력은 남긴다
+            sql.append(" AND (p.job_cd IS NULL OR p.job_cd ~ ('0013010|0013009|' || :job))");
+            params.put("job", f.jobCode());
+        }
+        if (f.income() != null) {
+            // 0043002(연소득)이고 금액 범위를 확실히 벗어날 때만 뺀다. 금액이 NULL이면 남긴다.
+            sql.append(" AND NOT COALESCE(p.earn_cnd_se_cd = '0043002'"
+                    + " AND (p.earn_max_amt < :income OR p.earn_min_amt > :income), FALSE)");
+            params.put("income", f.income());
+        }
+        sql.append(" ORDER BY distance LIMIT :topK");
+        params.put("topK", topK);
+        return jdbcClient.sql(sql.toString()).params(params)
+                .query((rs, i) -> new PolicyHit(rs.getString("plcy_no"), rs.getString("plcy_nm"),
+                        rs.getString("content"), rs.getDouble("distance")))
+                .list();
     }
 
     public void markEmbedded(List<Policy> policies) {
