@@ -5,7 +5,7 @@ import org.springframework.ai.ollama.api.OllamaChatOptions;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-/** 질문에서 조건을 "추출"만 한다. 모델은 youth.extract-model (실험 3에서 비교). */
+/** 질문에서 조건을 "추출"만 한다. youth.extractor=llm(모델: youth.extract-model) 또는 rule (실험 4). */
 @Service
 public class ConditionExtractor {
 
@@ -17,13 +17,21 @@ public class ConditionExtractor {
 
     private final ChatClient chatClient;
     private final String model;
+    private final RuleExtractor rules;
+    private final boolean useRules;
 
-    public ConditionExtractor(ChatClient.Builder builder, @Value("${youth.extract-model}") String model) {
+    public ConditionExtractor(ChatClient.Builder builder, @Value("${youth.extract-model}") String model,
+            RuleExtractor rules, @Value("${youth.extractor:llm}") String extractor) {
         this.chatClient = builder.defaultSystem(SYSTEM).build();
         this.model = model;
+        this.rules = rules;
+        this.useRules = "rule".equals(extractor);
     }
 
     public PolicyConditions extract(String message) {
+        if (useRules) {
+            return rules.extract(message);
+        }
         PolicyConditions conditions = chatClient.prompt()
                 .user(message)
                 .options(OllamaChatOptions.builder().model(model).temperature(0.0))
@@ -33,6 +41,6 @@ public class ConditionExtractor {
     }
 
     public String model() {
-        return model;
+        return useRules ? "rule" : model;
     }
 }

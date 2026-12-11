@@ -1,6 +1,6 @@
 """조건 추출 평가 (실험 3). 실행 중인 앱의 /api/policy/extract를 호출한다.
 
-사용: python scripts/eval_extract.py <결과.json> [반복 횟수=3] [base_url=http://localhost:8080]
+사용: python scripts/eval_extract.py <결과.json> [반복 횟수=3] [base|holdout=base] [base_url=http://localhost:8080]
 채점은 Java 검증 후 값(filter) 기준. "지어낸 조건"은 질문에 없는 필드를 채운 경우(나이 포함).
 """
 import json
@@ -32,6 +32,23 @@ CASES = [
     ("강원도 춘천에서 농사짓는 청년이야", {"region", "job"}, {"region": "강원특별자치도 춘천시", "job": "0013008"}),
 ]
 
+# 실험 4: 규칙을 만들기 전에 확정한 추가 문항 (규칙이 위 15문항에만 맞춰지는지 확인용)
+HOLDOUT = [
+    ("만 31세 수원 거주자인데 전세 대출 있나요?", {"age", "region"}, {"age": 31, "region": "경기도 수원시"}),
+    ("서른두 살 프리랜서인데 지원금 받을 수 있어?", {"age", "job"}, {"age": 32, "job": "0013004"}),
+    ("제주에서 일하는 회사원이에요. 주거 지원 궁금해요", {"region", "job"},
+     {"region": "제주특별자치도", "job": "0013001"}),
+    ("결혼 3년차고 인천 살아요", {"married", "region"}, {"married": True, "region": "인천광역시"}),
+    ("연소득 4,200만원 미혼 직장인입니다", {"income", "married", "job"},
+     {"income": 4200, "married": False, "job": "0013001"}),
+    ("대전 서구 사는 구직자예요", {"region", "job"}, {"region": "대전광역시 서구", "job": "0013003"}),
+    ("알바하면서 취업 준비 중인 24살이야", {"age", "job"}, {"age": 24, "job": "0013003"}),
+    ("해운대구 사는데 청년 월세 지원 돼?", {"region"}, {"region": "부산광역시 해운대구"}),
+    ("자영업 하는 34세 기혼자인데 대출 지원 있어?", {"age", "job", "married"},
+     {"age": 34, "job": "0013002", "married": True}),
+    ("청년 마음건강 지원 사업 알려줘", set(), {}),
+]
+
 FILTER_KEY = {"age": "age", "region": "regionLabel", "married": "married", "job": "jobCode", "income": "income"}
 
 
@@ -44,12 +61,13 @@ def call(base, message):
 def main():
     out_path = sys.argv[1]
     repeats = int(sys.argv[2]) if len(sys.argv) > 2 else 3
-    base = sys.argv[3] if len(sys.argv) > 3 else "http://localhost:8080"
+    cases = HOLDOUT if len(sys.argv) > 3 and sys.argv[3] == "holdout" else CASES
+    base = sys.argv[4] if len(sys.argv) > 4 else "http://localhost:8080"
     call(base, "워밍업")  # 모델 로딩 시간을 측정에서 뺀다
 
     rows = []
     for run in range(1, repeats + 1):
-        for i, (q, mentioned, expected) in enumerate(CASES, 1):
+        for i, (q, mentioned, expected) in enumerate(cases, 1):
             t = time.time()
             try:
                 res = call(base, q)

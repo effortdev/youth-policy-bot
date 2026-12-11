@@ -72,6 +72,15 @@ class PolicyNormalizerTest {
     }
 
     @Test
+    void coreTextKeepsOnlyKeyFieldsWithoutLinks() {
+        Policy p = policy(Map.of("plcyNm", "테스트 정책", "plcySprtCn", "가".repeat(250), "plcyExplnCn", "설명문",
+                "aplyUrlAddr", "https://apply.example", "earnCndSeCd", "0043001"));
+
+        assertThat(p.coreText()).startsWith("## 테스트 정책").contains("지원내용: " + "가".repeat(200) + "…")
+                .contains("나이: ").contains("소득: 무관").doesNotContain("설명문").doesNotContain("https://");
+    }
+
+    @Test
     void annualIncomeKeepsMinAmountAndNeverDropsTheIncomeLine() {
         Policy range = policy(Map.of("earnCndSeCd", "0043002", "earnMinAmt", "1000", "earnMaxAmt", "5000"));
         Policy minOnly = policy(Map.of("earnCndSeCd", "0043002", "earnMinAmt", "1000", "earnMaxAmt", "0"));

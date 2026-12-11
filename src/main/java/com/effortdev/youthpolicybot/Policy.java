@@ -51,6 +51,7 @@ public record Policy(
     static final String EARN_ANY = "0043001";
     static final String EARN_ANNUAL = "0043002";
     static final String EARN_ETC = "0043003";
+    private static final int CORE_SUPPORT_CHARS = 200;
 
     /** docs/data-analysis.md §10 임베딩 텍스트 템플릿. 값이 없는 줄은 생략한다. */
     public String embeddingText() {
@@ -63,13 +64,30 @@ public record Policy(
         add(lines, "소득", earnText());
         add(lines, "추가자격", addAplyQlfcCndCn);
         add(lines, "참여제한", ptcpPrpTrgtCn);
-        add(lines, "결혼", switch (mrgSttsCd == null ? "" : mrgSttsCd) {
+        add(lines, "결혼", marriageText());
+        add(lines, "신청기간", applyPeriodText());
+        return String.join("\n", lines);
+    }
+
+    /** 답변 C안용 핵심 필드: 정책명, 지원내용(앞 200자), 나이, 소득, 결혼, 신청기간. 링크는 넣지 않는다. */
+    public String coreText() {
+        List<String> lines = new ArrayList<>();
+        lines.add("## " + plcyNm);
+        add(lines, "지원내용", plcySprtCn == null || plcySprtCn.length() <= CORE_SUPPORT_CHARS
+                ? plcySprtCn : plcySprtCn.substring(0, CORE_SUPPORT_CHARS) + "…");
+        add(lines, "나이", ageText());
+        add(lines, "소득", earnText());
+        add(lines, "결혼", marriageText());
+        add(lines, "신청기간", applyPeriodText());
+        return String.join("\n", lines);
+    }
+
+    private String marriageText() {
+        return switch (mrgSttsCd == null ? "" : mrgSttsCd) {
             case "0055001" -> "기혼";
             case "0055002" -> "미혼";
             default -> null;
-        });
-        add(lines, "신청기간", applyPeriodText());
-        return String.join("\n", lines);
+        };
     }
 
     private String ageText() {

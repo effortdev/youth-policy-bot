@@ -88,6 +88,11 @@ public class PolicyRepository {
             // 기혼이면 미혼 대상(0055002)을, 미혼이면 기혼 대상(0055001)을 뺀다
             sql.append(" AND p.mrg_stts_cd IS DISTINCT FROM :excludedMrg");
             params.put("excludedMrg", f.married() ? "0055002" : "0055001");
+            if (!f.married()) {
+                // 결혼 코드가 제한없음이어도 정책명이 신혼·예비부부 대상이면 뺀다.
+                // "신혼부부 등", "청년·신혼부부"처럼 대상을 나열한 이름은 남긴다 (\u00b7 ·, \uff65 ･)
+                sql.append(" AND NOT (p.plcy_nm ~ '신혼|예비부부' AND p.plcy_nm !~ '등|및|\\u00b7|\\uff65|,')");
+            }
         }
         if (f.jobCode() != null) {
             // 제한없음(0013010)·기타(0013009)·미입력은 남긴다
@@ -106,6 +111,17 @@ public class PolicyRepository {
                 .query((rs, i) -> new PolicyHit(rs.getString("plcy_no"), rs.getString("plcy_nm"),
                         rs.getString("content"), rs.getDouble("distance")))
                 .list();
+    }
+
+    /** plcy_no 순서를 유지해서 돌려준다 */
+    public List<Policy> findByIds(List<String> plcyNos) {
+        if (plcyNos.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Policy> byId = new HashMap<>();
+        jdbcClient.sql(SELECT + " WHERE p.plcy_no IN (:ids)").param("ids", plcyNos).query(Policy.class).list()
+                .forEach(p -> byId.put(p.plcyNo(), p));
+        return plcyNos.stream().map(byId::get).toList();
     }
 
     public void markEmbedded(List<Policy> policies) {

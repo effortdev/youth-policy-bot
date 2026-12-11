@@ -33,6 +33,9 @@ class RegionCodesTest {
         assertThat(REGIONS.resolve("부산").patterns()).containsExactly("26%");
         assertThat(REGIONS.resolve("부산").label()).isEqualTo("부산광역시");
         assertThat(REGIONS.resolve("세종").patterns()).containsExactly("36%");
+        // "제주"는 시도이자 제주시: 넓은 쪽(시도 전체)으로 본다
+        assertThat(REGIONS.resolve("제주").patterns()).containsExactly("50%");
+        assertThat(REGIONS.resolve("제주 서귀포").label()).isEqualTo("제주특별자치도 서귀포시");
     }
 
     @Test

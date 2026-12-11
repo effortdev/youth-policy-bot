@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
@@ -125,6 +126,9 @@ public class RegionCodes {
                 return Resolution.fail("'" + text + "'은(는) 여러 지역에 있어요");
             }
             sido = narrowed.getFirst().sido();
+            if (narrowed.stream().anyMatch(Entity::wholeSido)) {
+                continue; // "제주"처럼 시도 이름이면서 그 시도의 시 이름이면 넓은 쪽(시도 전체)으로 본다
+            }
             Set<String> specific = narrowed.stream().filter(e -> !e.wholeSido())
                     .flatMap(e -> e.codes().stream()).collect(Collectors.toCollection(TreeSet::new));
             if (!specific.isEmpty()) {
@@ -146,6 +150,27 @@ public class RegionCodes {
         });
         patterns.add(sido + "000");
         return new Resolution(List.copyOf(patterns), commonPrefix(codes), null);
+    }
+
+    /**
+     * 규칙 기반 추출(실험 4): 질문에서 지역 표에 있는 이름이 연달아 나오는 첫 구간을 원문 그대로 돌려준다.
+     * 동·읍·면은 "수내동"처럼 끝 글자까지 쓴 경우만 인정한다 ("중앙" 같은 일반 단어 오인 방지).
+     */
+    // ponytail: "영광", "고령"처럼 지명과 같은 일반 단어도 지역으로 잡힌다. 평가에서 문제가 되면 제외 목록 추가.
+    public @Nullable String find(String message) {
+        List<String> run = new ArrayList<>();
+        for (String token : message.trim().split("\\s+")) {
+            String name = stripParticle(token);
+            boolean dongOk = name.endsWith("동") || name.endsWith("읍") || name.endsWith("면");
+            boolean isRegion = NEIGHBORHOOD_ALIASES.containsKey(name) || sidoIndex.containsKey(name)
+                    || sigunguIndex.containsKey(name) || (dongOk && dongIndex.containsKey(name));
+            if (isRegion) {
+                run.add(name);
+            } else if (!run.isEmpty()) {
+                break;
+            }
+        }
+        return run.isEmpty() ? null : String.join(" ", run);
     }
 
     /** 생활권 별칭 > 시도·시군구 > 동읍면 순. 위 단계에서 찾으면 아래는 보지 않는다. */

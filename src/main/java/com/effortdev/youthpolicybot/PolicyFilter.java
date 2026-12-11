@@ -32,7 +32,7 @@ public record PolicyFilter(
     private static final Map<String, Integer> AMOUNT_UNITS = Map.of("억", 10000, "천만", 1000, "천", 1000, "백만", 100, "만", 1);
 
     /** 앞에서부터 처음 맞는 규칙을 쓴다 ("미취업"이 "취업"보다 먼저). */
-    private static final List<Map.Entry<Pattern, String>> JOB_RULES = List.of(
+    static final List<Map.Entry<Pattern, String>> JOB_RULES = List.of(
             Map.entry(Pattern.compile("미취업|구직|취준|취업준비|무직|백수|실업"), "0013003"),
             Map.entry(Pattern.compile("일용"), "0013005"),
             Map.entry(Pattern.compile("단기|알바|아르바이트"), "0013007"),

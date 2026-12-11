@@ -32,6 +32,12 @@ public class ChatController {
 
     @GetMapping("/api/policy")
     public String policy(@RequestParam String message) {
+        return policyAnswerService.ask(message).text();
+    }
+
+    /** 답변 + 단계별 시간·토큰 (실험 5) */
+    @GetMapping("/api/policy/debug")
+    public PolicyAnswerService.Answer policyDebug(@RequestParam String message) {
         return policyAnswerService.ask(message);
     }
 
