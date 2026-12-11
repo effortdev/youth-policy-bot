@@ -1,6 +1,8 @@
 spring:
   application:
     name: youth-policy-bot
+  config:
+    import: optional:file:.env[.properties]
   ai:
     ollama:
       base-url: http://localhost:11434
@@ -10,3 +12,6 @@ spring:
         num-predict: 300
       embedding:
         model: qwen3-embedding:0.6b
+
+youthcenter:
+  api-key: ${YOUTHCENTER_API_KEY:}
