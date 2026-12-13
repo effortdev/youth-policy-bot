@@ -53,4 +53,20 @@ class RegionCodesTest {
         assertThat(REGIONS.resolve("없는마을").problem()).isNotNull();
         assertThat(REGIONS.resolve("  ").problem()).isNotNull();
     }
+
+    @Test
+    void registrarSidoDiffersOnlyWhenUserNamedAnotherProvince() {
+        assertThat(REGIONS.sidoCode("대구광역시")).isEqualTo("27");
+        assertThat(REGIONS.sidoCode("전남광주통합특별시")).isEqualTo("12");
+        assertThat(REGIONS.sidoCode("국토교통부")).isNull();
+        assertThat(REGIONS.sidoCode(null)).isNull();
+
+        java.util.List<String> anyang = REGIONS.resolve("안양").patterns();
+        assertThat(REGIONS.differentSido("대구광역시", anyang)).isTrue();
+        assertThat(REGIONS.differentSido("경기도", anyang)).isFalse();
+        assertThat(REGIONS.differentSido("대구광역시", REGIONS.resolve("대구").patterns())).isFalse();
+        // 지역을 말하지 않았거나 중앙부처가 등록했으면 비교하지 않는다
+        assertThat(REGIONS.differentSido("대구광역시", java.util.List.of())).isFalse();
+        assertThat(REGIONS.differentSido("국토교통부", anyang)).isFalse();
+    }
 }

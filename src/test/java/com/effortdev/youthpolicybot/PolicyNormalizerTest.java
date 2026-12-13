@@ -73,11 +73,26 @@ class PolicyNormalizerTest {
 
     @Test
     void coreTextKeepsOnlyKeyFieldsWithoutLinks() {
-        Policy p = policy(Map.of("plcyNm", "테스트 정책", "plcySprtCn", "가".repeat(250), "plcyExplnCn", "설명문",
-                "aplyUrlAddr", "https://apply.example", "earnCndSeCd", "0043001"));
+        Policy p = policy(Map.of("plcyNm", "테스트 정책", "plcySprtCn", "가".repeat(450), "plcyExplnCn", "설명문",
+                "aplyUrlAddr", "https://apply.example", "earnCndSeCd", "0043002", "earnMaxAmt", "5000",
+                "earnEtcCn", "중위소득 150% 이하", "aplyPrdSeCd", "0057001", "aplyYmd", "20260119 ~ 20260209"));
 
-        assertThat(p.coreText()).startsWith("## 테스트 정책").contains("지원내용: " + "가".repeat(200) + "…")
-                .contains("나이: ").contains("소득: 무관").doesNotContain("설명문").doesNotContain("https://");
+        assertThat(p.coreText(null, false)).startsWith("## 테스트 정책")
+                .contains("지원내용: " + "가".repeat(400) + "…").contains("나이: ")
+                .contains("소득: 연소득 5000만 원 이하\n").contains("소득 조건 원문: 중위소득 150% 이하")
+                .contains("신청기간: 기간 2026-01-19~2026-02-09")
+                .doesNotContain("설명문").doesNotContain("https://").doesNotContain("등록 기관").doesNotContain("※");
+        assertThat(policy(Map.of("aplyPrdSeCd", "0057002", "earnCndSeCd", "0043001")).coreText(null, false))
+                .contains("신청기간: 상시").contains("소득: 무관").doesNotContain("소득 조건 원문");
+    }
+
+    @Test
+    void coreTextAddsRegistrarAndRegionWarningOnlyWhenAsked() {
+        Policy p = policy(Map.of("plcyNm", "귀환 정책"));
+
+        assertThat(p.coreText("대구광역시", false)).contains("등록 기관: 대구광역시").doesNotContain("※");
+        assertThat(p.coreText("대구광역시", true)).endsWith(
+                "등록 기관: 대구광역시\n※ 거주지와 등록 지역이 다름: 해당 지역으로 이주·귀환하는 경우 대상일 수 있음");
     }
 
     @Test

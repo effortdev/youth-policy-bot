@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -122,6 +123,22 @@ public class PolicyRepository {
         jdbcClient.sql(SELECT + " WHERE p.plcy_no IN (:ids)").param("ids", plcyNos).query(Policy.class).list()
                 .forEach(p -> byId.put(p.plcyNo(), p));
         return plcyNos.stream().map(byId::get).toList();
+    }
+
+    /** 정책번호 → 등록 상위기관명(rgtrHghrkInstCdNm). 컬럼이 없어 원본 JSON에서 읽는다. 값이 없으면 빠진다 */
+    public Map<String, String> registrars(List<String> plcyNos) {
+        if (plcyNos.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> result = new HashMap<>();
+        jdbcClient.sql("SELECT plcy_no, raw_json ->> 'rgtrHghrkInstCdNm' AS nm FROM policy WHERE plcy_no IN (:ids)")
+                .param("ids", plcyNos)
+                .query((RowCallbackHandler) rs -> {
+                    if (rs.getString("nm") != null) {
+                        result.put(rs.getString("plcy_no"), rs.getString("nm"));
+                    }
+                });
+        return result;
     }
 
     public void markEmbedded(List<Policy> policies) {

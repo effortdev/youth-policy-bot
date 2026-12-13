@@ -173,6 +173,18 @@ public class RegionCodes {
         return run.isEmpty() ? null : String.join(" ", run);
     }
 
+    /** 시도 이름(정식 이름·약칭)이면 시도코드 2자리, 중앙부처 등 그 밖의 이름이면 null. */
+    public @Nullable String sidoCode(@Nullable String name) {
+        List<Entity> found = name == null ? null : sidoIndex.get(name.strip());
+        return found == null ? null : found.getFirst().sido();
+    }
+
+    /** 사용자가 지역을 말했고(userPatterns, 한 시도 안의 코드) 등록 기관 시도가 그 시도와 다를 때만 true. */
+    public boolean differentSido(@Nullable String registrar, List<String> userPatterns) {
+        String sido = sidoCode(registrar);
+        return sido != null && !userPatterns.isEmpty() && !userPatterns.getFirst().startsWith(sido);
+    }
+
     /** 생활권 별칭 > 시도·시군구 > 동읍면 순. 위 단계에서 찾으면 아래는 보지 않는다. */
     private List<Entity> candidates(String token) {
         Set<String> alias = NEIGHBORHOOD_ALIASES.get(token);

@@ -2,6 +2,7 @@ package com.effortdev.youthpolicybot;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
@@ -26,8 +27,11 @@ public class PolicyAnswerService {
             + "[정책 목록]에 있는 내용만 근거로 답해. 목록에 맞는 정책이 없으면 '해당 정보를 찾을 수 없습니다'라고 답해. "
             + "질문에 맞는 정책 이름을 들어 3~5문장으로 답하고, 사용자가 말하지 않은 자격 조건은 확인이 필요하다고 안내해. "
             + "표나 제목은 쓰지 마.";
-    /** core: 링크와 근거 목록은 Java가 답변 뒤에 붙이므로 LLM은 쓰지 않게 한다 */
-    private static final String CORE_SYSTEM_EXTRA = " 링크(URL)나 웹사이트 주소는 쓰지 마.";
+    /** core: 링크와 관련 정책 목록은 Java가 답변 뒤에 붙이므로 LLM은 쓰지 않게 한다 */
+    private static final String CORE_SYSTEM_EXTRA = " 링크(URL)나 웹사이트 주소는 쓰지 마."
+            + " 소득 기준은 사용자가 충족하는지 판단하지 말고 기준만 그대로 알려줘. 연봉과 중위소득 %는 서로 비교할 수 없어."
+            + " 정책에 '※ 거주지와 등록 지역이 다름' 줄이 있으면 그 내용을 안내해."
+            + " 답변 끝에 사용자에게 되묻는 질문은 하지 마.";
 
     private final ConditionExtractor extractor;
     private final RegionCodes regions;
@@ -90,11 +94,10 @@ public class PolicyAnswerService {
                     extraction.elapsedMs(), searchMs, null, null, null, null, null, null);
         }
 
-        List<Policy> policies = coreContext
-                ? repository.findByIds(found.hits().stream().map(PolicyRepository.PolicyHit::plcyNo).toList())
-                : List.of();
+        List<String> ids = found.hits().stream().map(PolicyRepository.PolicyHit::plcyNo).toList();
+        List<Policy> policies = coreContext ? repository.findByIds(ids) : List.of();
         String context = coreContext
-                ? policies.stream().map(Policy::coreText).collect(Collectors.joining("\n\n"))
+                ? coreContext(policies, repository.registrars(ids), extraction.filter().regionPatterns())
                 : found.hits().stream().map(PolicyRepository.PolicyHit::content).collect(Collectors.joining("\n\n"));
         // 정책 본문에 중괄호가 있을 수 있어 템플릿을 거치지 않는 UserMessage로 넣는다
         ChatClient.ChatClientRequestSpec request = chatClient.prompt()
@@ -117,9 +120,18 @@ public class PolicyAnswerService {
         return new SearchResponse(filter.understood(), repository.search(filter, embeddingModel.embed(message), topK));
     }
 
-    /** 근거 정책 목록과 신청 링크는 LLM이 아니라 Java가 붙인다 (링크를 지어내거나 바꿔 쓰지 않도록) */
+    /** 등록 기관은 시도일 때만 싣고, 사용자 거주 시도와 다른지는 Java가 판단해 줄로 붙인다 */
+    private String coreContext(List<Policy> policies, Map<String, String> registrars, List<String> userPatterns) {
+        return policies.stream().map(p -> {
+            String registrar = registrars.get(p.plcyNo());
+            String sido = regions.sidoCode(registrar) == null ? null : registrar;
+            return p.coreText(sido, regions.differentSido(sido, userPatterns));
+        }).collect(Collectors.joining("\n\n"));
+    }
+
+    /** 관련 정책 목록과 신청 링크는 LLM이 아니라 Java가 붙인다 (링크를 지어내거나 바꿔 쓰지 않도록) */
     private static String sources(List<Policy> policies) {
-        StringBuilder sb = new StringBuilder("근거 정책");
+        StringBuilder sb = new StringBuilder("관련 정책");
         for (int i = 0; i < policies.size(); i++) {
             Policy p = policies.get(i);
             String url = p.aplyUrlAddr() != null ? p.aplyUrlAddr() : p.refUrlAddr1();

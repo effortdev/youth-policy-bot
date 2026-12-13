@@ -25,3 +25,7 @@ youth:
   extractor: rule
   # 조건 추출 모델 (실험 3에서 gemma3:4b 선택). 실행 인자 --youth.extract-model=qwen3:1.7b 로 바꿀 수 있다
   extract-model: gemma3:4b
+  # 답변 방식 (실험 5에서 C안 선택: 근거 3건, 핵심 필드). A안은 --youth.answer.top-k=5 --youth.answer.context=full
+  answer:
+    top-k: 3
+    context: core

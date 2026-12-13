@@ -51,7 +51,7 @@ public record Policy(
     static final String EARN_ANY = "0043001";
     static final String EARN_ANNUAL = "0043002";
     static final String EARN_ETC = "0043003";
-    private static final int CORE_SUPPORT_CHARS = 200;
+    private static final int CORE_SUPPORT_CHARS = 400;
 
     /** docs/data-analysis.md §10 임베딩 텍스트 템플릿. 값이 없는 줄은 생략한다. */
     public String embeddingText() {
@@ -69,17 +69,38 @@ public record Policy(
         return String.join("\n", lines);
     }
 
-    /** 답변 C안용 핵심 필드: 정책명, 지원내용(앞 200자), 나이, 소득, 결혼, 신청기간. 링크는 넣지 않는다. */
-    public String coreText() {
+    /**
+     * 답변 C안용 핵심 필드: 정책명, 지원내용(앞 400자), 나이, 소득, 소득 조건 원문, 결혼, 신청기간, 등록 기관.
+     * 링크는 넣지 않는다. registrarSido는 등록 기관이 시도일 때만, regionDiffers는 사용자 거주 시도와 다를 때만.
+     */
+    public String coreText(String registrarSido, boolean regionDiffers) {
         List<String> lines = new ArrayList<>();
         lines.add("## " + plcyNm);
         add(lines, "지원내용", plcySprtCn == null || plcySprtCn.length() <= CORE_SUPPORT_CHARS
                 ? plcySprtCn : plcySprtCn.substring(0, CORE_SUPPORT_CHARS) + "…");
         add(lines, "나이", ageText());
-        add(lines, "소득", earnText());
+        add(lines, "소득", incomeSummary());
+        add(lines, "소득 조건 원문", earnEtcCn);
         add(lines, "결혼", marriageText());
-        add(lines, "신청기간", applyPeriodText());
+        add(lines, "신청기간", "0057001".equals(aplyPrdSeCd) && aplyBgngYmd != null
+                ? "기간 " + applyPeriodText() : applyPeriodText());
+        add(lines, "등록 기관", registrarSido);
+        if (regionDiffers) {
+            lines.add(REGION_DIFFERS);
+        }
         return String.join("\n", lines);
+    }
+
+    static final String REGION_DIFFERS = "※ 거주지와 등록 지역이 다름: 해당 지역으로 이주·귀환하는 경우 대상일 수 있음";
+
+    /** 코드 기준 소득 요약. 원문(earnEtcCn)은 coreText에서 따로 싣는다. */
+    private String incomeSummary() {
+        return switch (earnCndSeCd == null ? "" : earnCndSeCd) {
+            case EARN_ANY -> "무관";
+            case EARN_ANNUAL -> annualText();
+            case EARN_ETC -> earnEtcCn != null ? "기타 조건 있음" : "기타 조건 있음 (세부 내용 확인 필요)";
+            default -> null;
+        };
     }
 
     private String marriageText() {
