@@ -1,5 +1,7 @@
 package com.effortdev.youthpolicybot;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -27,7 +29,7 @@ public class RuleExtractor {
     // 순서대로 본다: "예비부부"·"결혼 예정"은 기혼도 미혼도 아니라 조건으로 쓰지 않는다
     private static final Pattern MARRIAGE_UNKNOWN = Pattern.compile("예비부부|결혼\\s?예정|결혼할");
     private static final Pattern SINGLE = Pattern.compile("미혼|싱글|비혼|결혼\\s?(안|않|못)");
-    private static final Pattern MARRIED = Pattern.compile("기혼|신혼|결혼|배우자|남편|아내|와이프|부부");
+    private static final Pattern MARRIED = Pattern.compile("기혼|신혼부부|신혼|결혼|배우자|남편|아내|와이프|부부");
 
     /** 직업 키워드 바로 뒤에 이 말이 오면 직업이 아니라 찾는 분야다 ("창업 지원") */
     private static final Pattern SUPPORT_WORD = Pattern.compile("^(지원|자금|대출|수당|정책)");
@@ -35,6 +37,10 @@ public class RuleExtractor {
     private static final Pattern INCOME = Pattern.compile(
             "(연봉|연소득|연수입|월급|월소득|월수입|소득|수입)\\s*(?:이|은|는)?\\s*"
                     + "(\\d[\\d,.]*\\s*(?:억|천만|천|백만|만)?(?:\\s*\\d[\\d,.]*\\s*(?:천만|천|백만|만))?\\s*(?:원)?)");
+
+    private static final Pattern WORD = Pattern.compile("\\S+");
+    /** 지운 조건 어절 바로 뒤의 이 말도 지운다 ("안양 사는데", "미혼이고"는 어절째 지워짐) */
+    private static final Pattern FILLER_AFTER = Pattern.compile("사는|사는데|살고|살아요|살아|거주|거주하는|거주중|이고|인데");
 
     private final RegionCodes regions;
 
@@ -85,5 +91,54 @@ public class RuleExtractor {
     private static @Nullable String income(String message) {
         Matcher m = INCOME.matcher(message);
         return m.find() ? (m.group(1) + " " + m.group(2)).trim() : null;
+    }
+
+    /**
+     * 실험 9: 규칙이 찾은 조건 표현(나이·지역·결혼·직업·소득)이 든 어절을 질문에서 지운다.
+     * LLM이 질문 속 조건을 보고 자격을 판단하지 않게 하려는 것. 조건뿐인 질문은 빈 문자열이 된다.
+     */
+    public String stripConditions(String message) {
+        List<int[]> spans = new ArrayList<>();
+        for (Pattern p : List.of(DIGIT_AGE, KOREAN_AGE, INCOME)) {
+            addSpans(spans, p, message, false);
+        }
+        for (Pattern p : List.of(MARRIAGE_UNKNOWN, SINGLE, MARRIED)) {
+            addSpans(spans, p, message, true);
+        }
+        PolicyFilter.JOB_RULES.forEach(rule -> addSpans(spans, rule.getKey(), message, true));
+        String region = regions.find(message);
+        List<String> regionNames = region == null ? List.of() : List.of(region.split(" "));
+
+        List<String> words = new ArrayList<>();
+        List<Boolean> drop = new ArrayList<>();
+        Matcher w = WORD.matcher(message);
+        while (w.find()) {
+            int start = w.start();
+            int end = w.end();
+            words.add(w.group());
+            drop.add(spans.stream().anyMatch(sp -> sp[0] < end && sp[1] > start)
+                    || regionNames.stream().anyMatch(w.group()::startsWith));
+        }
+        List<String> kept = new ArrayList<>();
+        for (int i = 0; i < words.size(); i++) {
+            boolean beforeDropped = "만".equals(words.get(i)) && i + 1 < words.size() && drop.get(i + 1);
+            boolean fillerAfterDropped = i > 0 && drop.get(i - 1) && FILLER_AFTER.matcher(words.get(i)).matches();
+            if (drop.get(i) || beforeDropped || fillerAfterDropped) {
+                drop.set(i, true);
+            } else {
+                kept.add(words.get(i));
+            }
+        }
+        return String.join(" ", kept);
+    }
+
+    /** topicWord면 "창업 지원", "신혼부부 지원"처럼 뒤에 지원 말이 붙은 경우는 찾는 분야라 남긴다 */
+    private static void addSpans(List<int[]> spans, Pattern pattern, String message, boolean topicWord) {
+        Matcher m = pattern.matcher(message);
+        while (m.find()) {
+            if (!topicWord || !SUPPORT_WORD.matcher(message.substring(m.end()).replaceAll("\\s", "")).find()) {
+                spans.add(new int[] {m.start(), m.end()});
+            }
+        }
     }
 }

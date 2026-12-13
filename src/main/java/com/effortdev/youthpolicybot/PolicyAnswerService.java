@@ -42,9 +42,11 @@ public class PolicyAnswerService {
     private final int topK;
     private final boolean coreContext;
     private final int numCtx;
-    private final boolean topicOnly;
+    private final RuleExtractor rules;
+    private final String questionMode;
 
-    public PolicyAnswerService(ConditionExtractor extractor, RegionCodes regions, PolicyRepository repository,
+    public PolicyAnswerService(ConditionExtractor extractor, RegionCodes regions, RuleExtractor rules,
+            PolicyRepository repository,
             EmbeddingModel embeddingModel, ChatClient.Builder builder,
             @Value("${youth.answer.top-k:5}") int topK,
             @Value("${youth.answer.context:full}") String context,
@@ -57,7 +59,8 @@ public class PolicyAnswerService {
         this.topK = topK;
         this.coreContext = "core".equals(context);
         this.numCtx = numCtx;
-        this.topicOnly = "topic".equals(question);
+        this.rules = rules;
+        this.questionMode = question;
         this.chatClient = builder.defaultSystem(coreContext ? CORE_SYSTEM : SYSTEM).build();
     }
 
@@ -112,8 +115,7 @@ public class PolicyAnswerService {
         String context = coreContext
                 ? repository.findByIds(ids(found)).stream().map(Policy::coreText).collect(Collectors.joining("\n\n"))
                 : found.hits().stream().map(PolicyRepository.PolicyHit::content).collect(Collectors.joining("\n\n"));
-        // 실험 8: topic이면 질문 원문 대신 추출된 주제만 넘긴다 (질문 속 지역·나이·소득이 답변에 섞이지 않게)
-        String llmQuestion = topicOnly ? topicQuestion(extraction.conditions().topic()) : message;
+        String llmQuestion = llmQuestion(message, extraction.conditions());
         // 정책 본문에 중괄호가 있을 수 있어 템플릿을 거치지 않는 UserMessage로 넣는다
         ChatClient.ChatClientRequestSpec request = chatClient.prompt()
                 .messages(new UserMessage("[정책 목록]\n" + context + "\n\n[질문]\n" + llmQuestion));
@@ -122,7 +124,7 @@ public class PolicyAnswerService {
         }
         ChatResponse response = request.call().chatResponse();
         String answer = response == null || response.getResult() == null ? ""
-                : response.getResult().getOutput().getText();
+                : stripHeadings(response.getResult().getOutput().getText());
 
         String text = understood + "\n\n" + answer + (coreContext ? "\n\n" + cardsText(cards) : "");
         ChatResponseMetadata m = response == null ? null : response.getMetadata();
@@ -159,14 +161,28 @@ public class PolicyAnswerService {
         return sb.toString();
     }
 
-    /** 실험 8: topic이 비면 일반 소개 요청으로 대신한다 */
-    private static String topicQuestion(@Nullable String topic) {
-        return topic == null || topic.isBlank() ? "청년 지원 정책" : topic.strip();
+    /**
+     * LLM에 넘길 질문. message: 원문, topic(실험 8): 추출된 주제만,
+     * stripped(실험 9): 규칙이 찾은 조건 표현을 지운 질문. 비면 일반 소개 요청으로 대신한다.
+     */
+    private String llmQuestion(String message, PolicyConditions conditions) {
+        String q = switch (questionMode) {
+            case "topic" -> conditions.topic();
+            case "stripped" -> rules.stripConditions(message);
+            default -> message;
+        };
+        return q == null || q.isBlank() ? "청년 지원 정책" : q.strip();
+    }
+
+    /** 모델이 입력 형식을 따라 "## 정책명" 같은 제목 줄을 쓰는 경우가 있어 줄 앞 #을 지운다 (실험 7·8) */
+    static String stripHeadings(String text) {
+        return text.replaceAll("(?m)^\\s*#+\\s*", "");
     }
 
     private String variant() {
         return "top-k=" + topK + ", context=" + (coreContext ? "core" : "full")
-                + ", num-ctx=" + (numCtx > 0 ? numCtx : "기본") + (topicOnly ? ", question=topic" : "");
+                + ", num-ctx=" + (numCtx > 0 ? numCtx : "기본")
+                + ("message".equals(questionMode) ? "" : ", question=" + questionMode);
     }
 
     private static @Nullable Long number(@Nullable ChatResponseMetadata m, String key) {

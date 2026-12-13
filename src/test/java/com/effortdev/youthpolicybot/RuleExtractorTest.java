@@ -53,4 +53,26 @@ class RuleExtractorTest {
         assertThat(PolicyFilter.from(c, message, REGIONS).income()).isEqualTo(2500);
         assertThat(RULES.extract("월세 지원 알려줘").income()).isNull();
     }
+
+    @Test
+    void stripConditionsKeepsOnlyWhatTheUserIsLookingFor() {
+        assertThat(RULES.stripConditions("저는 28살 대학생인데 성남에서 자취하는 중이고 장학금 알려줘"))
+                .isEqualTo("저는 대학생인데 자취하는 중이고 장학금 알려줘");
+        assertThat(RULES.stripConditions("만 33세 충남 천안시 사는 직장인 교통비 있나요"))
+                .isEqualTo("교통비 있나요");
+        assertThat(RULES.stripConditions("비혼이고 월소득 200만 원인데 주거 지원 있어?"))
+                .isEqualTo("주거 지원 있어?");
+        assertThat(RULES.stripConditions("스물다섯 살 프리랜서예요 문화 혜택 궁금해"))
+                .isEqualTo("문화 혜택 궁금해");
+    }
+
+    @Test
+    void stripConditionsLeavesTopicWordsThatLookLikeConditions() {
+        // "창업 지원"의 창업은 직업이 아니라 찾는 분야다
+        assertThat(RULES.stripConditions("창업 지원 알려줘")).isEqualTo("창업 지원 알려줘");
+        assertThat(RULES.stripConditions("신혼부부 지원 알려줘")).isEqualTo("신혼부부 지원 알려줘");
+        assertThat(RULES.stripConditions("청년 교통비 지원 알려줘")).isEqualTo("청년 교통비 지원 알려줘");
+        // 조건뿐이면 빈 문자열 (대체 문구는 호출하는 쪽이 정한다)
+        assertThat(RULES.stripConditions("서울 사는 27살")).isEmpty();
+    }
 }

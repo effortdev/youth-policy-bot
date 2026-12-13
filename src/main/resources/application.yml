@@ -29,3 +29,5 @@ youth:
   answer:
     top-k: 3
     context: core
+    # LLM에 넘길 질문 (실험 9에서 stripped 선택: 규칙이 찾은 조건 표현을 지운 질문). message=원문, topic=추출 주제
+    question: stripped
