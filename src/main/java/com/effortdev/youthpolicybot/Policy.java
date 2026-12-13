@@ -70,31 +70,19 @@ public record Policy(
     }
 
     /**
-     * 답변 C안용 핵심 필드: 정책명, 지원내용(앞 400자), 나이, 소득, 소득 조건 원문, 결혼, 신청기간, 등록 기관.
-     * 링크는 넣지 않는다. registrarSido는 등록 기관이 시도일 때만, regionDiffers는 사용자 거주 시도와 다를 때만.
+     * 답변 C안의 LLM 입력: 정책명과 지원내용(앞 400자)만. 나이·소득·신청기간처럼 자격 판단에 쓰일 값은
+     * LLM에 주지 않고 PolicyCard로 따로 보여 준다 (실험 6: 4B 모델은 조건을 보면 판단을 지어낸다).
      */
-    public String coreText(String registrarSido, boolean regionDiffers) {
+    public String coreText() {
         List<String> lines = new ArrayList<>();
         lines.add("## " + plcyNm);
         add(lines, "지원내용", plcySprtCn == null || plcySprtCn.length() <= CORE_SUPPORT_CHARS
                 ? plcySprtCn : plcySprtCn.substring(0, CORE_SUPPORT_CHARS) + "…");
-        add(lines, "나이", ageText());
-        add(lines, "소득", incomeSummary());
-        add(lines, "소득 조건 원문", earnEtcCn);
-        add(lines, "결혼", marriageText());
-        add(lines, "신청기간", "0057001".equals(aplyPrdSeCd) && aplyBgngYmd != null
-                ? "기간 " + applyPeriodText() : applyPeriodText());
-        add(lines, "등록 기관", registrarSido);
-        if (regionDiffers) {
-            lines.add(REGION_DIFFERS);
-        }
         return String.join("\n", lines);
     }
 
-    static final String REGION_DIFFERS = "※ 거주지와 등록 지역이 다름: 해당 지역으로 이주·귀환하는 경우 대상일 수 있음";
-
-    /** 코드 기준 소득 요약. 원문(earnEtcCn)은 coreText에서 따로 싣는다. */
-    private String incomeSummary() {
+    /** 코드 기준 소득 요약. 원문(earnEtcCn)은 카드에 따로 싣는다. */
+    String incomeSummary() {
         return switch (earnCndSeCd == null ? "" : earnCndSeCd) {
             case EARN_ANY -> "무관";
             case EARN_ANNUAL -> annualText();
@@ -111,7 +99,19 @@ public record Policy(
         };
     }
 
-    private String ageText() {
+    /** 무관이거나 연소득 금액 기준이면 사용자 연소득과 비교할 수 있다 (금액 기준은 SQL 필터가 처리). */
+    boolean incomeComparable() {
+        return EARN_ANY.equals(earnCndSeCd)
+                || (EARN_ANNUAL.equals(earnCndSeCd) && (earnMinAmt != null || earnMaxAmt != null));
+    }
+
+    /** 신청기간을 "상시" 또는 "기간 2026-01-19~2026-02-09"로. */
+    String applyText() {
+        String period = applyPeriodText();
+        return "0057001".equals(aplyPrdSeCd) && period != null ? "기간 " + period : period;
+    }
+
+    String ageText() {
         if (minAge == null && maxAge == null) {
             return "제한 없음";
         }

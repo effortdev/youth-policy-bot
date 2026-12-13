@@ -27,11 +27,12 @@ public class PolicyAnswerService {
             + "[정책 목록]에 있는 내용만 근거로 답해. 목록에 맞는 정책이 없으면 '해당 정보를 찾을 수 없습니다'라고 답해. "
             + "질문에 맞는 정책 이름을 들어 3~5문장으로 답하고, 사용자가 말하지 않은 자격 조건은 확인이 필요하다고 안내해. "
             + "표나 제목은 쓰지 마.";
-    /** core: 링크와 관련 정책 목록은 Java가 답변 뒤에 붙이므로 LLM은 쓰지 않게 한다 */
-    private static final String CORE_SYSTEM_EXTRA = " 링크(URL)나 웹사이트 주소는 쓰지 마."
-            + " 소득 기준은 사용자가 충족하는지 판단하지 말고 기준만 그대로 알려줘. 연봉과 중위소득 %는 서로 비교할 수 없어."
-            + " 정책에 '※ 거주지와 등록 지역이 다름' 줄이 있으면 그 내용을 안내해."
-            + " 답변 끝에 사용자에게 되묻는 질문은 하지 마.";
+    /** core: LLM은 정책 소개만 한다. 자격 판단과 링크는 Java가 정책 카드로 붙인다 (실험 6) */
+    private static final String CORE_SYSTEM = "너는 청년정책을 소개하는 안내원이야. "
+            + "[정책 목록]에 있는 정책이 무엇을, 얼마나 지원하는지만 2~4문장으로 소개해. "
+            + "사용자가 받을 수 있는지, 조건을 충족하는지는 말하지 마. "
+            + "목록에 없는 내용과 링크는 쓰지 마. "
+            + "제목(##)이나 표는 쓰지 마.";
 
     private final ConditionExtractor extractor;
     private final RegionCodes regions;
@@ -54,7 +55,7 @@ public class PolicyAnswerService {
         this.topK = topK;
         this.coreContext = "core".equals(context);
         this.numCtx = numCtx;
-        this.chatClient = builder.defaultSystem(coreContext ? SYSTEM + CORE_SYSTEM_EXTRA : SYSTEM).build();
+        this.chatClient = builder.defaultSystem(coreContext ? CORE_SYSTEM : SYSTEM).build();
     }
 
     public record Extraction(String model, PolicyConditions conditions, PolicyFilter filter, String understood,
@@ -65,7 +66,10 @@ public class PolicyAnswerService {
     }
 
     /** 답변과 단계별 시간. Ollama 값: 프롬프트 토큰·평가 시간, 생성 토큰·시간, 모델 로딩, 전체 */
-    public record Answer(String text, String variant, String understood, List<String> policies, long extractMs,
+    public record CardsResponse(String understood, List<PolicyCard> cards) {
+    }
+
+    public record Answer(String text, String variant, String understood, List<PolicyCard> cards, long extractMs,
             long searchMs, @Nullable Long promptTokens, @Nullable Long promptEvalMs, @Nullable Long completionTokens,
             @Nullable Long evalMs, @Nullable Long loadMs, @Nullable Long totalMs) {
     }
@@ -82,22 +86,27 @@ public class PolicyAnswerService {
         return search(extract(message).filter(), message);
     }
 
+    /** LLM 없이 추출·검색·카드만 (확인용) */
+    public CardsResponse cards(String message) {
+        Extraction extraction = extract(message);
+        SearchResponse found = search(extraction.filter(), message);
+        return new CardsResponse(found.understood(), cards(found, extraction.filter()));
+    }
+
     public Answer ask(String message) {
         Extraction extraction = extract(message);
         long searchStart = System.currentTimeMillis();
         SearchResponse found = search(extraction.filter(), message);
         long searchMs = System.currentTimeMillis() - searchStart;
-        List<String> names = found.hits().stream().map(PolicyRepository.PolicyHit::plcyNm).toList();
+        List<PolicyCard> cards = cards(found, extraction.filter());
         String understood = "이렇게 이해했어요: " + found.understood();
         if (found.hits().isEmpty()) {
-            return new Answer(understood + "\n\n조건에 맞는 정책을 찾지 못했어요.", variant(), found.understood(), names,
+            return new Answer(understood + "\n\n조건에 맞는 정책을 찾지 못했어요.", variant(), found.understood(), cards,
                     extraction.elapsedMs(), searchMs, null, null, null, null, null, null);
         }
 
-        List<String> ids = found.hits().stream().map(PolicyRepository.PolicyHit::plcyNo).toList();
-        List<Policy> policies = coreContext ? repository.findByIds(ids) : List.of();
         String context = coreContext
-                ? coreContext(policies, repository.registrars(ids), extraction.filter().regionPatterns())
+                ? repository.findByIds(ids(found)).stream().map(Policy::coreText).collect(Collectors.joining("\n\n"))
                 : found.hits().stream().map(PolicyRepository.PolicyHit::content).collect(Collectors.joining("\n\n"));
         // 정책 본문에 중괄호가 있을 수 있어 템플릿을 거치지 않는 UserMessage로 넣는다
         ChatClient.ChatClientRequestSpec request = chatClient.prompt()
@@ -109,9 +118,9 @@ public class PolicyAnswerService {
         String answer = response == null || response.getResult() == null ? ""
                 : response.getResult().getOutput().getText();
 
-        String text = understood + "\n\n" + answer + (coreContext ? "\n\n" + sources(policies) : "");
+        String text = understood + "\n\n" + answer + (coreContext ? "\n\n" + cardsText(cards) : "");
         ChatResponseMetadata m = response == null ? null : response.getMetadata();
-        return new Answer(text, variant(), found.understood(), names, extraction.elapsedMs(), searchMs,
+        return new Answer(text, variant(), found.understood(), cards, extraction.elapsedMs(), searchMs,
                 number(m, "prompt-eval-count"), millis(m, "prompt-eval-duration"), number(m, "eval-count"),
                 millis(m, "eval-duration"), millis(m, "load-duration"), millis(m, "total-duration"));
     }
@@ -120,22 +129,26 @@ public class PolicyAnswerService {
         return new SearchResponse(filter.understood(), repository.search(filter, embeddingModel.embed(message), topK));
     }
 
-    /** 등록 기관은 시도일 때만 싣고, 사용자 거주 시도와 다른지는 Java가 판단해 줄로 붙인다 */
-    private String coreContext(List<Policy> policies, Map<String, String> registrars, List<String> userPatterns) {
-        return policies.stream().map(p -> {
+    /** 거주지-등록지역 비교와 소득 비교 가능 여부는 Java가 판단한다 */
+    private List<PolicyCard> cards(SearchResponse found, PolicyFilter filter) {
+        List<String> ids = ids(found);
+        Map<String, String> registrars = repository.registrars(ids);
+        return repository.findByIds(ids).stream().map(p -> {
             String registrar = registrars.get(p.plcyNo());
-            String sido = regions.sidoCode(registrar) == null ? null : registrar;
-            return p.coreText(sido, regions.differentSido(sido, userPatterns));
-        }).collect(Collectors.joining("\n\n"));
+            String differentRegion = regions.differentSido(registrar, filter.regionPatterns()) ? registrar : null;
+            return PolicyCard.of(p, differentRegion, filter.income() != null);
+        }).toList();
     }
 
-    /** 관련 정책 목록과 신청 링크는 LLM이 아니라 Java가 붙인다 (링크를 지어내거나 바꿔 쓰지 않도록) */
-    private static String sources(List<Policy> policies) {
+    private static List<String> ids(SearchResponse found) {
+        return found.hits().stream().map(PolicyRepository.PolicyHit::plcyNo).toList();
+    }
+
+    /** 관련 정책 카드와 신청 링크는 LLM이 아니라 Java가 붙인다 (링크를 지어내거나 바꿔 쓰지 않도록) */
+    private static String cardsText(List<PolicyCard> cards) {
         StringBuilder sb = new StringBuilder("관련 정책");
-        for (int i = 0; i < policies.size(); i++) {
-            Policy p = policies.get(i);
-            String url = p.aplyUrlAddr() != null ? p.aplyUrlAddr() : p.refUrlAddr1();
-            sb.append("\n").append(i + 1).append(". ").append(p.plcyNm()).append(url == null ? "" : " - " + url);
+        for (int i = 0; i < cards.size(); i++) {
+            sb.append("\n").append(cards.get(i).toText(i + 1));
         }
         return sb.toString();
     }

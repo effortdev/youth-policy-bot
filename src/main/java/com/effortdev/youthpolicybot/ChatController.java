@@ -41,6 +41,12 @@ public class ChatController {
         return policyAnswerService.ask(message);
     }
 
+    /** LLM 없이 이해한 조건과 정책 카드만 (Java가 판단한 안내 포함) */
+    @GetMapping("/api/policy/cards")
+    public PolicyAnswerService.CardsResponse policyCards(@RequestParam String message) {
+        return policyAnswerService.cards(message);
+    }
+
     @GetMapping("/api/policy/extract")
     public PolicyAnswerService.Extraction extract(@RequestParam String message) {
         return policyAnswerService.extract(message);
