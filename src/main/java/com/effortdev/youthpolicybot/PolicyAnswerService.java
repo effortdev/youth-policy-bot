@@ -81,6 +81,38 @@ public class PolicyAnswerService {
             @Nullable Long evalMs, @Nullable Long loadMs, @Nullable Long totalMs) {
     }
 
+    /** 5단계 화면의 분야 버튼. 정책 대분류(lclsf_nm) 값과 같다 */
+    public static final List<String> CATEGORIES = List.of("주거", "일자리", "교육", "복지문화", "참여권리");
+
+    /**
+     * 스트리밍 전 준비 (1초 안): 이해한 조건, 카드, 분야 선택지, LLM 요청.
+     * 주제 없는 질문이면 검색이 제각각이므로(실험 9) 검색과 LLM 없이 choices만 돌려준다. request가 null이면 LLM을 부르지 않는다.
+     */
+    public record Prepared(String understood, List<PolicyCard> cards, List<String> choices,
+            ChatClient.@Nullable ChatClientRequestSpec request) {
+    }
+
+    public Prepared prepare(String message, @Nullable String category) {
+        Extraction extraction = extract(message);
+        if (category == null && !rules.hasTopic(message)) {
+            return new Prepared(extraction.understood(), List.of(), CATEGORIES, null);
+        }
+        String query = category == null ? message : category + " " + message;
+        SearchResponse found = new SearchResponse(extraction.understood(),
+                repository.search(extraction.filter(), category, embeddingModel.embed(query), topK));
+        List<PolicyCard> cards = cards(found, extraction.filter());
+        if (found.hits().isEmpty()) {
+            return new Prepared(extraction.understood(), cards, List.of(), null);
+        }
+        String context = repository.findByIds(ids(found)).stream().map(Policy::coreText)
+                .collect(Collectors.joining("\n\n"));
+        String question = llmQuestion(message, extraction.conditions());
+        if (category != null && !rules.hasTopic(message)) {
+            question = category + " 정책";
+        }
+        return new Prepared(extraction.understood(), cards, List.of(), request(context, question));
+    }
+
     public Extraction extract(String message) {
         long start = System.currentTimeMillis();
         PolicyConditions conditions = extractor.extract(message);
@@ -116,13 +148,7 @@ public class PolicyAnswerService {
                 ? repository.findByIds(ids(found)).stream().map(Policy::coreText).collect(Collectors.joining("\n\n"))
                 : found.hits().stream().map(PolicyRepository.PolicyHit::content).collect(Collectors.joining("\n\n"));
         String llmQuestion = llmQuestion(message, extraction.conditions());
-        // 정책 본문에 중괄호가 있을 수 있어 템플릿을 거치지 않는 UserMessage로 넣는다
-        ChatClient.ChatClientRequestSpec request = chatClient.prompt()
-                .messages(new UserMessage("[정책 목록]\n" + context + "\n\n[질문]\n" + llmQuestion));
-        if (numCtx > 0) {
-            request = request.options(OllamaChatOptions.builder().numCtx(numCtx));
-        }
-        ChatResponse response = request.call().chatResponse();
+        ChatResponse response = request(context, llmQuestion).call().chatResponse();
         String answer = response == null || response.getResult() == null ? ""
                 : stripHeadings(response.getResult().getOutput().getText());
 
@@ -133,8 +159,15 @@ public class PolicyAnswerService {
                 millis(m, "eval-duration"), millis(m, "load-duration"), millis(m, "total-duration"));
     }
 
+    /** 정책 본문에 중괄호가 있을 수 있어 템플릿을 거치지 않는 UserMessage로 넣는다 */
+    private ChatClient.ChatClientRequestSpec request(String context, String question) {
+        ChatClient.ChatClientRequestSpec request = chatClient.prompt()
+                .messages(new UserMessage("[정책 목록]\n" + context + "\n\n[질문]\n" + question));
+        return numCtx > 0 ? request.options(OllamaChatOptions.builder().numCtx(numCtx)) : request;
+    }
+
     private SearchResponse search(PolicyFilter filter, String message) {
-        return new SearchResponse(filter.understood(), repository.search(filter, embeddingModel.embed(message), topK));
+        return new SearchResponse(filter.understood(), repository.search(filter, null, embeddingModel.embed(message), topK));
     }
 
     /** 거주지-등록지역 비교와 소득 비교 가능 여부는 Java가 판단한다 */
@@ -185,12 +218,12 @@ public class PolicyAnswerService {
                 + ("message".equals(questionMode) ? "" : ", question=" + questionMode);
     }
 
-    private static @Nullable Long number(@Nullable ChatResponseMetadata m, String key) {
+    static @Nullable Long number(@Nullable ChatResponseMetadata m, String key) {
         Object v = m == null ? null : m.get(key);
         return v instanceof Number n ? n.longValue() : null;
     }
 
-    private static @Nullable Long millis(@Nullable ChatResponseMetadata m, String key) {
+    static @Nullable Long millis(@Nullable ChatResponseMetadata m, String key) {
         Object v = m == null ? null : m.get(key);
         return v instanceof Duration d ? d.toMillis() : null;
     }

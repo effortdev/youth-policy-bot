@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>청년정책 안내</title>
+<style>
+  body { font-family: system-ui, "Malgun Gothic", sans-serif; max-width: 760px; margin: 0 auto; padding: 16px; color: #222; }
+  h1 { font-size: 1.3rem; }
+  form { display: flex; gap: 8px; position: sticky; top: 0; background: #fff; padding: 8px 0; }
+  input[type=text] { flex: 1; padding: 10px; font-size: 1rem; border: 1px solid #aaa; border-radius: 6px; }
+  button { padding: 10px 14px; font-size: 1rem; border-radius: 6px; border: 1px solid #2b6cb0; background: #2b6cb0; color: #fff; cursor: pointer; }
+  .turn { border-top: 1px solid #ddd; padding: 12px 0; }
+  .question { font-weight: 600; }
+  .understood { color: #555; margin: 6px 0; }
+  .answer { white-space: pre-wrap; line-height: 1.6; margin: 8px 0; }
+  .answer.pending { color: #888; }
+  .choices button { margin: 4px 6px 4px 0; background: #fff; color: #2b6cb0; }
+  .card { border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin: 8px 0; }
+  .card .name { font-weight: 600; }
+  .card .meta { color: #444; font-size: 0.92rem; margin: 4px 0; }
+  .card .notice { color: #9c4221; font-size: 0.92rem; }
+  .timing, .error { font-size: 0.85rem; color: #777; }
+  .error { color: #c53030; }
+</style>
+</head>
+<body>
+<h1>청년정책 안내</h1>
+<form id="ask">
+  <input type="text" id="message" maxlength="500" placeholder="예: 29살이고 안양 사는데 월세 지원 있어?" required>
+  <button type="submit">보내기</button>
+</form>
+<div id="turns"></div>
+<script>
+  // 모든 텍스트는 textContent로 넣는다 (정책 본문·답변에 HTML이 섞여도 실행되지 않게)
+  const turns = document.getElementById('turns');
+  let current = null; // 지금 열려 있는 EventSource. 새 질문을 보내면 닫는다
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function ask(message, category) {
+    if (current) current.close(); // 이전 답변 스트림을 닫아 새 답변에 섞이지 않게 한다
+    const turn = el('div', 'turn');
+    turn.append(el('div', 'question', category ? `${message} (분야: ${category})` : message));
+    turns.prepend(turn);
+
+    const params = new URLSearchParams({ message });
+    if (category) params.set('category', category);
+    const es = new EventSource('/api/policy/stream?' + params);
+    current = es;
+    const sentAt = performance.now();
+    let answer = null;
+    let firstTokenAt = null;
+
+    // 각 핸들러는 자기 turn에만 쓴다. 닫힌 스트림의 늦은 이벤트는 버린다
+    const on = (name, handler) => es.addEventListener(name, ev => {
+      if (current === es) handler(JSON.parse(ev.data));
+    });
+
+    on('understood', d => turn.append(el('div', 'understood', '이렇게 이해했어요: ' + d.text)));
+    on('choices', list => {
+      const box = el('div', 'choices');
+      box.append(el('div', null, '어떤 분야가 궁금하세요?'));
+      list.forEach(c => {
+        const b = el('button', null, c);
+        b.type = 'button';
+        b.onclick = () => ask(message, c);
+        box.append(b);
+      });
+      turn.append(box);
+    });
+    on('cards', cards => {
+      if (cards.length === 0) {
+        turn.append(el('div', 'answer', '조건에 맞는 정책을 찾지 못했어요.'));
+        return;
+      }
+      answer = el('div', 'answer pending', '답변 작성 중…');
+      turn.append(answer);
+      cards.forEach(c => turn.append(card(c)));
+    });
+    on('token', d => {
+      if (!answer) return;
+      if (firstTokenAt === null) {
+        firstTokenAt = performance.now();
+        answer.textContent = '';
+        answer.classList.remove('pending');
+      }
+      answer.textContent += d.t;
+    });
+    on('done', d => {
+      es.close();
+      current = null;
+      const first = firstTokenAt === null ? '' : `첫 글자 ${((firstTokenAt - sentAt) / 1000).toFixed(1)}초 · `;
+      turn.append(el('div', 'timing', `${first}전체 ${((performance.now() - sentAt) / 1000).toFixed(1)}초`));
+    });
+    on('failure', d => fail(es, turn, d.message));
+    // 연결 오류: EventSource는 끊기면 스스로 다시 연결해 같은 질문을 또 보내므로 바로 닫는다
+    es.onerror = () => { if (current === es && es.readyState !== EventSource.CLOSED) fail(es, turn, '연결이 끊겼어요.'); };
+  }
+
+  function fail(es, turn, message) {
+    es.close();
+    current = null;
+    turn.append(el('div', 'error', message));
+  }
+
+  function card(c) {
+    const box = el('div', 'card');
+    box.append(el('div', 'name', c.name));
+    const income = c.incomeDetail || c.income;
+    box.append(el('div', 'meta', [`나이 ${c.age}`, income && `소득 ${income}`, c.applyPeriod].filter(Boolean).join(' · ')));
+    if (c.url && /^https?:\/\//.test(c.url)) {
+      const a = el('a', null, '신청·안내 페이지');
+      a.href = c.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      box.append(a);
+    }
+    [c.regionNotice, c.incomeNotice].filter(Boolean).forEach(n => box.append(el('div', 'notice', '※ ' + n)));
+    return box;
+  }
+
+  document.getElementById('ask').addEventListener('submit', e => {
+    e.preventDefault();
+    const input = document.getElementById('message');
+    const message = input.value.trim();
+    if (message) ask(message);
+    input.value = '';
+  });
+</script>
+</body>
+</html>

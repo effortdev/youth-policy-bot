@@ -3,6 +3,10 @@ spring:
     name: youth-policy-bot
   config:
     import: optional:file:.env[.properties]
+  mvc:
+    async:
+      # 스트리밍 답변(SSE)이 30초를 넘길 수 있다 (5단계)
+      request-timeout: 5m
   datasource:
     url: jdbc:postgresql://localhost:5433/youth_policy
     username: youth

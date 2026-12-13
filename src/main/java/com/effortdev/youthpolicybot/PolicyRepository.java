@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -63,7 +64,7 @@ public class PolicyRepository {
      * 마감(0057003)과 종료일이 지난 정책은 항상 제외한다.
      */
     // ponytail: 필터 후 전체 거리 계산(HNSW 미사용). 4,000건은 수 ms. 수만 건이면 hnsw.iterative_scan 검토.
-    public List<PolicyHit> search(PolicyFilter f, float[] queryEmbedding, int topK) {
+    public List<PolicyHit> search(PolicyFilter f, @Nullable String category, float[] queryEmbedding, int topK) {
         StringBuilder sql = new StringBuilder("""
                 SELECT p.plcy_no, p.plcy_nm, v.content, v.embedding <=> CAST(:q AS vector) AS distance
                   FROM policy p JOIN policy_vector v ON v.id = p.plcy_no
@@ -105,6 +106,11 @@ public class PolicyRepository {
             sql.append(" AND NOT COALESCE(p.earn_cnd_se_cd = '0043002'"
                     + " AND (p.earn_max_amt < :income OR p.earn_min_amt > :income), FALSE)");
             params.put("income", f.income());
+        }
+        if (category != null) {
+            // 분야 버튼(5단계). lclsf_nm은 "교육,교육"처럼 쉼표로 묶인 값이 있다
+            sql.append(" AND :category = ANY(string_to_array(p.lclsf_nm, ','))");
+            params.put("category", category);
         }
         sql.append(" ORDER BY distance LIMIT :topK");
         params.put("topK", topK);

@@ -75,4 +75,20 @@ class RuleExtractorTest {
         // 조건뿐이면 빈 문자열 (대체 문구는 호출하는 쪽이 정한다)
         assertThat(RULES.stripConditions("서울 사는 27살")).isEmpty();
     }
+
+    @Test
+    void questionWithoutTopicAsksForCategory() {
+        assertThat(RULES.hasTopic("받을 수 있는 거 있어?")).isFalse();
+        assertThat(RULES.hasTopic("26살 서울 사는데 받을 수 있는 거 있어?")).isFalse();
+        assertThat(RULES.hasTopic("저는 미혼이고 월급 200만 원인데 혜택 뭐 있나요")).isFalse();
+    }
+
+    @Test
+    void topicWordsAndTopicalConditionsCountAsTopic() {
+        assertThat(RULES.hasTopic("29살이고 안양 사는데 월세 지원 있어?")).isTrue();
+        assertThat(RULES.hasTopic("청년 교통비 지원 알려줘")).isTrue();
+        // 신혼부부·미취업처럼 대상 자체가 찾는 분야를 말해 주는 조건은 주제로 본다
+        assertThat(RULES.hasTopic("부산 사는 신혼부부인데 지원 있어?")).isTrue();
+        assertThat(RULES.hasTopic("미취업자인데 받을 수 있는 거 있어?")).isTrue();
+    }
 }

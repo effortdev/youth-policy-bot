@@ -39,3 +39,6 @@ out/
 ### Secrets ###
 .env
 docs/sample/
+
+### Python ###
+__pycache__/

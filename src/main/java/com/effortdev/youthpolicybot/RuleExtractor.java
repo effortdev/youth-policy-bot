@@ -3,6 +3,7 @@ package com.effortdev.youthpolicybot;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -41,6 +42,15 @@ public class RuleExtractor {
     private static final Pattern WORD = Pattern.compile("\\S+");
     /** 지운 조건 어절 바로 뒤의 이 말도 지운다 ("안양 사는데", "미혼이고"는 어절째 지워짐) */
     private static final Pattern FILLER_AFTER = Pattern.compile("사는|사는데|살고|살아요|살아|거주|거주하는|거주중|이고|인데");
+
+    /** 주제가 되지 못하는 일반어 (구두점은 떼고 비교). */
+    // ponytail: 고정 목록. 여기 없는 일반어("땡기는")는 주제로 오인한다. 문제가 되면 목록에 추가.
+    private static final Set<String> GENERIC = Set.of("받을", "받을수", "수", "있는", "있는거", "수있는", "거", "것", "게",
+            "뭐", "뭐가", "뭘", "뭐야", "뭐예요", "어떤", "무슨", "있어", "있어요", "있나요", "있니", "있을까", "있을까요",
+            "있습니까", "정책", "정책이", "정책은", "지원", "지원이", "지원은", "혜택", "혜택이", "혜택은", "청년", "청년이",
+            "청년인데", "알려줘", "알려주세요", "추천", "추천해줘", "해줘", "해주세요", "주세요", "찾아줘", "궁금해",
+            "궁금해요", "저", "저는", "제가", "나", "나는", "내가", "좀", "혹시", "받을만한", "되는", "가능한", "할");
+    private static final Pattern PUNCTUATION = Pattern.compile("[?!.,~]");
 
     private final RegionCodes regions;
 
@@ -98,14 +108,36 @@ public class RuleExtractor {
      * LLM이 질문 속 조건을 보고 자격을 판단하지 않게 하려는 것. 조건뿐인 질문은 빈 문자열이 된다.
      */
     public String stripConditions(String message) {
+        return strip(message, true);
+    }
+
+    /**
+     * 5단계: 주제가 있는 질문인가. 나이·지역·소득·미혼 표현과 일반어를 빼고 남는 말이 있으면 주제가 있다.
+     * 신혼부부·미취업처럼 대상 자체가 분야를 말해 주는 조건(기혼, 직업)은 주제로 본다.
+     */
+    public boolean hasTopic(String message) {
+        for (String word : strip(message, false).split("\\s+")) {
+            String w = PUNCTUATION.matcher(word).replaceAll("");
+            if (!w.isEmpty() && !GENERIC.contains(w)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** topicalToo면 기혼·직업 표현도 지운다 (stripConditions), 아니면 남긴다 (hasTopic) */
+    private String strip(String message, boolean topicalToo) {
         List<int[]> spans = new ArrayList<>();
         for (Pattern p : List.of(DIGIT_AGE, KOREAN_AGE, INCOME)) {
             addSpans(spans, p, message, false);
         }
-        for (Pattern p : List.of(MARRIAGE_UNKNOWN, SINGLE, MARRIED)) {
+        for (Pattern p : List.of(MARRIAGE_UNKNOWN, SINGLE)) {
             addSpans(spans, p, message, true);
         }
-        PolicyFilter.JOB_RULES.forEach(rule -> addSpans(spans, rule.getKey(), message, true));
+        if (topicalToo) {
+            addSpans(spans, MARRIED, message, true);
+            PolicyFilter.JOB_RULES.forEach(rule -> addSpans(spans, rule.getKey(), message, true));
+        }
         String region = regions.find(message);
         List<String> regionNames = region == null ? List.of() : List.of(region.split(" "));
 
