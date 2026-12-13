@@ -42,12 +42,14 @@ public class PolicyAnswerService {
     private final int topK;
     private final boolean coreContext;
     private final int numCtx;
+    private final boolean topicOnly;
 
     public PolicyAnswerService(ConditionExtractor extractor, RegionCodes regions, PolicyRepository repository,
             EmbeddingModel embeddingModel, ChatClient.Builder builder,
             @Value("${youth.answer.top-k:5}") int topK,
             @Value("${youth.answer.context:full}") String context,
-            @Value("${youth.answer.num-ctx:0}") int numCtx) {
+            @Value("${youth.answer.num-ctx:0}") int numCtx,
+            @Value("${youth.answer.question:message}") String question) {
         this.extractor = extractor;
         this.regions = regions;
         this.repository = repository;
@@ -55,6 +57,7 @@ public class PolicyAnswerService {
         this.topK = topK;
         this.coreContext = "core".equals(context);
         this.numCtx = numCtx;
+        this.topicOnly = "topic".equals(question);
         this.chatClient = builder.defaultSystem(coreContext ? CORE_SYSTEM : SYSTEM).build();
     }
 
@@ -69,7 +72,8 @@ public class PolicyAnswerService {
     public record CardsResponse(String understood, List<PolicyCard> cards) {
     }
 
-    public record Answer(String text, String variant, String understood, List<PolicyCard> cards, long extractMs,
+    public record Answer(String text, String variant, String understood, String llmQuestion, List<PolicyCard> cards,
+            long extractMs,
             long searchMs, @Nullable Long promptTokens, @Nullable Long promptEvalMs, @Nullable Long completionTokens,
             @Nullable Long evalMs, @Nullable Long loadMs, @Nullable Long totalMs) {
     }
@@ -101,16 +105,18 @@ public class PolicyAnswerService {
         List<PolicyCard> cards = cards(found, extraction.filter());
         String understood = "이렇게 이해했어요: " + found.understood();
         if (found.hits().isEmpty()) {
-            return new Answer(understood + "\n\n조건에 맞는 정책을 찾지 못했어요.", variant(), found.understood(), cards,
+            return new Answer(understood + "\n\n조건에 맞는 정책을 찾지 못했어요.", variant(), found.understood(), "", cards,
                     extraction.elapsedMs(), searchMs, null, null, null, null, null, null);
         }
 
         String context = coreContext
                 ? repository.findByIds(ids(found)).stream().map(Policy::coreText).collect(Collectors.joining("\n\n"))
                 : found.hits().stream().map(PolicyRepository.PolicyHit::content).collect(Collectors.joining("\n\n"));
+        // 실험 8: topic이면 질문 원문 대신 추출된 주제만 넘긴다 (질문 속 지역·나이·소득이 답변에 섞이지 않게)
+        String llmQuestion = topicOnly ? topicQuestion(extraction.conditions().topic()) : message;
         // 정책 본문에 중괄호가 있을 수 있어 템플릿을 거치지 않는 UserMessage로 넣는다
         ChatClient.ChatClientRequestSpec request = chatClient.prompt()
-                .messages(new UserMessage("[정책 목록]\n" + context + "\n\n[질문]\n" + message));
+                .messages(new UserMessage("[정책 목록]\n" + context + "\n\n[질문]\n" + llmQuestion));
         if (numCtx > 0) {
             request = request.options(OllamaChatOptions.builder().numCtx(numCtx));
         }
@@ -120,7 +126,7 @@ public class PolicyAnswerService {
 
         String text = understood + "\n\n" + answer + (coreContext ? "\n\n" + cardsText(cards) : "");
         ChatResponseMetadata m = response == null ? null : response.getMetadata();
-        return new Answer(text, variant(), found.understood(), cards, extraction.elapsedMs(), searchMs,
+        return new Answer(text, variant(), found.understood(), llmQuestion, cards, extraction.elapsedMs(), searchMs,
                 number(m, "prompt-eval-count"), millis(m, "prompt-eval-duration"), number(m, "eval-count"),
                 millis(m, "eval-duration"), millis(m, "load-duration"), millis(m, "total-duration"));
     }
@@ -153,9 +159,14 @@ public class PolicyAnswerService {
         return sb.toString();
     }
 
+    /** 실험 8: topic이 비면 일반 소개 요청으로 대신한다 */
+    private static String topicQuestion(@Nullable String topic) {
+        return topic == null || topic.isBlank() ? "청년 지원 정책" : topic.strip();
+    }
+
     private String variant() {
         return "top-k=" + topK + ", context=" + (coreContext ? "core" : "full")
-                + ", num-ctx=" + (numCtx > 0 ? numCtx : "기본");
+                + ", num-ctx=" + (numCtx > 0 ? numCtx : "기본") + (topicOnly ? ", question=topic" : "");
     }
 
     private static @Nullable Long number(@Nullable ChatResponseMetadata m, String key) {
