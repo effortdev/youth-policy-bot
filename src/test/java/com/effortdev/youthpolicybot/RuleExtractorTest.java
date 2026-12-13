@@ -91,4 +91,62 @@ class RuleExtractorTest {
         assertThat(RULES.hasTopic("부산 사는 신혼부부인데 지원 있어?")).isTrue();
         assertThat(RULES.hasTopic("미취업자인데 받을 수 있는 거 있어?")).isTrue();
     }
+
+    // 실험 11 외부 평가에서 놓친 표현과 그 오인 방지
+    @Test
+    void negatedMarriageWithParticleIsSingle() {
+        assertThat(RULES.extract("결혼은 안 했고 월 200 정도 버는 프리랜서야").married()).isFalse();
+        assertThat(RULES.extract("결혼을 안 해서").married()).isFalse();
+        assertThat(RULES.extract("결혼도 못 했어요").married()).isFalse();
+        assertThat(RULES.extract("와이프랑 대전 사는 34살인데").married()).isTrue();
+        assertThat(RULES.extract("결혼 3년차고 인천 살아요").married()).isTrue();
+    }
+
+    @Test
+    void conflictingOrBareMarriageWordsAreLeftEmpty() {
+        assertThat(RULES.extract("미혼인데 와이프랑 같이 살아요").married()).isNull();
+        assertThat(RULES.extract("결혼 생각 없어요").married()).isNull();
+        assertThat(RULES.extract("결혼 준비 중").married()).isNull();
+        assertThat(RULES.extract("결혼하면 받을 수 있는 거").married()).isNull();
+    }
+
+    @Test
+    void koreanNumeralAgeWithoutSalOnlyBeforeCopulaOrEnd() {
+        assertThat(RULES.extract("올해 서른이고 동안구 사는데").age()).isEqualTo(30);
+        assertThat(RULES.extract("카페 하는 스물아홉인데 대출 지원").age()).isEqualTo(29);
+        assertThat(RULES.extract("나이는 스물셋.").age()).isEqualTo(23);
+        // 검증 단계(PolicyFilter)도 같은 표현을 나이 언급으로 인정해야 한다
+        assertThat(filter("올해 서른이고 동안구 사는데").age()).isEqualTo(30);
+        assertThat(filter("카페 하는 스물아홉인데 대출 지원").age()).isEqualTo(29);
+        assertThat(RULES.extract("서른 명이 신청했대").age()).isNull();
+        assertThat(RULES.extract("스물두 개 정책").age()).isNull();
+        assertThat(RULES.stripConditions("올해 서른이고 월세 지원 있어?")).isEqualTo("올해 월세 지원 있어?");
+    }
+
+    @Test
+    void monthlyEarningsWithVerb() {
+        assertThat(RULES.extract("월 200 정도 버는 프리랜서야").income()).isNotNull();
+        assertThat(filter("월 200 정도 버는 프리랜서야").income()).isEqualTo(2400);
+        assertThat(filter("월 250 받는 직장인").income()).isEqualTo(3000);
+        assertThat(RULES.extract("월 200 지원 있어?").income()).isNull();
+        assertThat(RULES.stripConditions("월 200 정도 버는 프리랜서 지원")).isEqualTo("프리랜서 지원");
+    }
+
+    @Test
+    void businessOwnerPhrasesMeanSelfEmployed() {
+        assertThat(RULES.extract("사업자 내고 카페 하는 스물아홉인데").job()).isNotNull();
+        assertThat(filter("사업자 내고 카페 하는 스물아홉인데").jobCode()).isEqualTo("0013002");
+        assertThat(filter("가게 운영하고 있어요").jobCode()).isEqualTo("0013002");
+        assertThat(filter("카페 창업 하고 싶어").jobCode()).isEqualTo("0013006");
+        assertThat(filter("카페 알바 중").jobCode()).isEqualTo("0013007");
+    }
+
+    @Test
+    void neighborhoodAliasBeomgye() {
+        assertThat(filter("범계 사는 직장인인데").regionPatterns()).contains("41173");
+    }
+
+    private static PolicyFilter filter(String message) {
+        return PolicyFilter.from(RULES.extract(message), message, REGIONS);
+    }
 }

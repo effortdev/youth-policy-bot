@@ -18,8 +18,11 @@ import org.springframework.stereotype.Component;
 public class RuleExtractor {
 
     private static final Pattern DIGIT_AGE = Pattern.compile("(?<!\\d)(\\d{2})\\s?(살|세)");
-    private static final Pattern KOREAN_AGE = Pattern.compile(
-            "(열|스물|스무|서른|마흔|쉰|예순)\\s?(하나|한|둘|두|셋|세|넷|네|다섯|여섯|일곱|여덟|아홉)?\\s?(살|세)");
+    /** PolicyFilter가 지어낸 나이를 가려낼 때도 같은 패턴을 쓴다 */
+    static final Pattern KOREAN_AGE = Pattern.compile(
+            "(열|스물|스무|서른|마흔|쉰|예순)\\s?(하나|한|둘|두|셋|세|넷|네|다섯|여섯|일곱|여덟|아홉)?\\s?"
+                    // "살/세"가 없으면 서술어나 문장 끝이 바로 붙을 때만 나이로 본다 ("서른이고" O, "서른 명" X)
+                    + "(?:살|세|(?=이고|인데|이에요|이예요|이야|입니다|이라서|이라|이며|이면|임|[,.?!]|$))");
     private static final Map<String, Integer> TENS = Map.of(
             "열", 10, "스물", 20, "스무", 20, "서른", 30, "마흔", 40, "쉰", 50, "예순", 60);
     private static final Map<String, Integer> UNITS = Map.ofEntries(Map.entry("하나", 1), Map.entry("한", 1),
@@ -29,8 +32,10 @@ public class RuleExtractor {
 
     // 순서대로 본다: "예비부부"·"결혼 예정"은 기혼도 미혼도 아니라 조건으로 쓰지 않는다
     private static final Pattern MARRIAGE_UNKNOWN = Pattern.compile("예비부부|결혼\\s?예정|결혼할");
-    private static final Pattern SINGLE = Pattern.compile("미혼|싱글|비혼|결혼\\s?(안|않|못)");
-    private static final Pattern MARRIED = Pattern.compile("기혼|신혼부부|신혼|결혼|배우자|남편|아내|와이프|부부");
+    private static final Pattern SINGLE = Pattern.compile("미혼|싱글|비혼|결혼\\s?(?:은|을|도)?\\s?(?:안|않|못)");
+    /** 이미 결혼한 상태만. 맨 "결혼"은 "결혼 준비", "결혼하면"처럼 상태가 아니라서 뺀다 */
+    private static final Pattern MARRIED = Pattern.compile(
+            "기혼|신혼부부|신혼|결혼했|결혼한(?!다)|결혼\\s?\\d+\\s?(?:년|개월)|배우자|남편|아내|와이프|부부");
 
     /** 직업 키워드 바로 뒤에 이 말이 오면 직업이 아니라 찾는 분야다 ("창업 지원") */
     private static final Pattern SUPPORT_WORD = Pattern.compile("^(지원|자금|대출|수당|정책)");
@@ -38,6 +43,10 @@ public class RuleExtractor {
     private static final Pattern INCOME = Pattern.compile(
             "(연봉|연소득|연수입|월급|월소득|월수입|소득|수입)\\s*(?:이|은|는)?\\s*"
                     + "(\\d[\\d,.]*\\s*(?:억|천만|천|백만|만)?(?:\\s*\\d[\\d,.]*\\s*(?:천만|천|백만|만))?\\s*(?:원)?)");
+
+    /** 키워드 없는 월수입: "월 200 정도 버는" (실험 11) */
+    private static final Pattern MONTHLY_EARNING = Pattern.compile(
+            "(월)\\s?(\\d[\\d,.]*\\s*(?:만)?\\s*(?:원)?)\\s*(?:정도|쯤|가량)?\\s*(?:버는|벌어|벌고|번다|받는|받아|받고)");
 
     private static final Pattern WORD = Pattern.compile("\\S+");
     /** 지운 조건 어절 바로 뒤의 이 말도 지운다 ("안양 사는데", "미혼이고"는 어절째 지워짐) */
@@ -79,8 +88,10 @@ public class RuleExtractor {
         if (MARRIAGE_UNKNOWN.matcher(message).find()) {
             return null;
         }
-        if (SINGLE.matcher(message).find()) {
-            return false;
+        Matcher single = SINGLE.matcher(message);
+        if (single.find()) {
+            // 안전장치: 미혼 표현을 지운 나머지에 기혼 표현도 있으면 판단하지 않는다
+            return MARRIED.matcher(single.replaceAll(" ")).find() ? null : false;
         }
         return MARRIED.matcher(message).find() ? true : null;
     }
@@ -99,8 +110,13 @@ public class RuleExtractor {
     }
 
     private static @Nullable String income(String message) {
-        Matcher m = INCOME.matcher(message);
-        return m.find() ? (m.group(1) + " " + m.group(2)).trim() : null;
+        for (Pattern p : List.of(INCOME, MONTHLY_EARNING)) {
+            Matcher m = p.matcher(message);
+            if (m.find()) {
+                return (m.group(1) + " " + m.group(2)).trim();
+            }
+        }
+        return null;
     }
 
     /**
@@ -128,7 +144,7 @@ public class RuleExtractor {
     /** topicalToo면 기혼·직업 표현도 지운다 (stripConditions), 아니면 남긴다 (hasTopic) */
     private String strip(String message, boolean topicalToo) {
         List<int[]> spans = new ArrayList<>();
-        for (Pattern p : List.of(DIGIT_AGE, KOREAN_AGE, INCOME)) {
+        for (Pattern p : List.of(DIGIT_AGE, KOREAN_AGE, INCOME, MONTHLY_EARNING)) {
             addSpans(spans, p, message, false);
         }
         for (Pattern p : List.of(MARRIAGE_UNKNOWN, SINGLE)) {

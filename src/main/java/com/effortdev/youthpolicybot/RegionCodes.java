@@ -39,6 +39,7 @@ public class RegionCodes {
     /** 법정동 표로는 하나로 정해지지 않는 생활권 이름. 필요할 때만 추가한다. */
     private static final Map<String, Set<String>> NEIGHBORHOOD_ALIASES = Map.of(
             "평촌", Set.of("41173"),
+            "범계", Set.of("41173"),
             "일산", Set.of("41285", "41287"));
 
     private final Map<String, String> sidoNames = new HashMap<>();

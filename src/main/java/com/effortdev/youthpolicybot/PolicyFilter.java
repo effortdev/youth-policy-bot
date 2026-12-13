@@ -26,7 +26,6 @@ public record PolicyFilter(
 
     private static final int MIN_AGE = 15;
     private static final int MAX_AGE = 60;
-    private static final Pattern KOREAN_AGE = Pattern.compile("(열|스물|스무|서른|마흔|쉰|예순)\\S{0,2}\\s?(살|세)");
     private static final Pattern MARRIAGE_WORD = Pattern.compile("기혼|결혼|신혼|미혼|싱글|배우자|아내|남편|와이프|부부");
     private static final Pattern AMOUNT = Pattern.compile("(\\d+(?:\\.\\d+)?)(억|천만|천|백만|만)?");
     private static final Map<String, Integer> AMOUNT_UNITS = Map.of("억", 10000, "천만", 1000, "천", 1000, "백만", 100, "만", 1);
@@ -36,7 +35,7 @@ public record PolicyFilter(
             Map.entry(Pattern.compile("미취업|구직|취준|취업준비|무직|백수|실업"), "0013003"),
             Map.entry(Pattern.compile("일용"), "0013005"),
             Map.entry(Pattern.compile("단기|알바|아르바이트"), "0013007"),
-            Map.entry(Pattern.compile("자영업"), "0013002"),
+            Map.entry(Pattern.compile("자영업|사업자|(가게|카페)(를|을)?(하는|하고|해요|운영)"), "0013002"),
             Map.entry(Pattern.compile("프리랜서"), "0013004"),
             Map.entry(Pattern.compile("창업"), "0013006"),
             Map.entry(Pattern.compile("농사|농업|영농|귀농|어업"), "0013008"),
@@ -137,7 +136,7 @@ public record PolicyFilter(
 
     private static boolean ageMentioned(int age, String message) {
         return Pattern.compile("(?<!\\d)" + age + "(?!\\d)").matcher(message).find()
-                || KOREAN_AGE.matcher(message).find();
+                || RuleExtractor.KOREAN_AGE.matcher(message).find();
     }
 
     /** 원문 표현의 각 단어가 질문에 있는지. 끝 글자(시·도·자 등)가 붙거나 빠진 차이는 허용한다. */
