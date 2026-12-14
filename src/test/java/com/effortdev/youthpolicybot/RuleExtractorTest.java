@@ -149,4 +149,22 @@ class RuleExtractorTest {
     private static PolicyFilter filter(String message) {
         return PolicyFilter.from(RULES.extract(message), message, REGIONS);
     }
+
+    // 12/14 사전 방식 hasTopic. 막연한 질문 회귀 세트 ("안양에서 지원하는 정책들 알려줘", "정책 어떤게있지")
+    @Test
+    void vagueQuestionsWithoutDictionaryWordHaveNoTopic() {
+        assertThat(RULES.hasTopic("안양에서 지원하는 정책들 알려줘")).isFalse();
+        assertThat(RULES.hasTopic("정책 어떤게있지")).isFalse();
+        assertThat(RULES.hasTopic("지원 사업 추천해줘")).isFalse();
+        assertThat(RULES.hasTopic("서울 정책 알려줘")).isFalse();
+        assertThat(RULES.hasTopic("청년 혜택 뭐 있어")).isFalse();
+    }
+
+    @Test
+    void singleCharTopicWordOnlyAsWholeWord() {
+        assertThat(RULES.hasTopic("집 살 때 지원 있어?")).isTrue();
+        assertThat(RULES.hasTopic("빚이 많은데 도움 되는 거")).isTrue();
+        assertThat(RULES.hasTopic("모집 중인 거 있어?")).isFalse();
+        assertThat(RULES.hasTopic("결혼 장려금")).isTrue();
+    }
 }

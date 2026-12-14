@@ -58,17 +58,18 @@ public class PolicyStreamController {
     private Flux<ServerSentEvent<Object>> events(PolicyAnswerService.Prepared p, long start) {
         long cardsMs = elapsedMs(start);
         Flux<ServerSentEvent<Object>> head = Flux.just(
-                event("understood", Map.of("text", p.understood())),
+                event("understood", understood(p)),
                 p.choices().isEmpty() ? event("cards", p.cards()) : event("choices", p.choices()));
         if (p.request() == null) {
             return head.concatWith(Mono.fromSupplier(() -> event("done", metrics(cardsMs, -1, start, null))));
         }
-        HeadingFilter headings = new HeadingFilter();
+        AnswerFilter headings = new AnswerFilter();
         AtomicLong firstTokenMs = new AtomicLong(-1);
         AtomicReference<ChatResponseMetadata> last = new AtomicReference<>();
         Flux<ServerSentEvent<Object>> tokens = p.request().stream().chatResponse()
                 .doOnNext(r -> last.set(r.getMetadata()))
                 .map(r -> headings.apply(text(r)))
+                .concatWith(Mono.fromSupplier(headings::finish))
                 .filter(t -> !t.isEmpty())
                 .doOnNext(t -> firstTokenMs.compareAndSet(-1, elapsedMs(start)))
                 .map(t -> event("token", Map.of("t", t)));
@@ -90,6 +91,16 @@ public class PolicyStreamController {
             result.put(key, PolicyAnswerService.millis(m, key));
         }
         return result;
+    }
+
+    /** notice: 시군 전용 정책이 없을 때 안내 (12/14). 없으면 넣지 않는다 */
+    private static Map<String, Object> understood(PolicyAnswerService.Prepared p) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("text", p.understood());
+        if (p.notice() != null) {
+            data.put("notice", p.notice());
+        }
+        return data;
     }
 
     private static String text(ChatResponse r) {

@@ -59,19 +59,36 @@ public class PolicyRepository {
     public record PolicyHit(String plcyNo, String plcyNm, String content, double distance) {
     }
 
+    /** cityOnly: 조건에 맞는 정책 중 사용자 시군 전용(지역 행이 모두 그 시군)인 정책 수 */
+    public record Found(List<PolicyHit> hits, long cityOnly) {
+    }
+
+    private record Row(PolicyHit hit, long cityOnly) {
+    }
+
+    /** 거리 상위 이만큼 안에서만 정책인프라구축을 뒤로 미룬다. 전체에서 미루면 행정 사업을 찾는 질문에 무관한 정책이 채워진다 */
+    private static final int CANDIDATES = 20;
+
     /**
      * SQL 필터 + 벡터 거리 정렬을 쿼리 하나로. 사용자가 말하지 않은 조건은 WHERE에 넣지 않는다.
      * 마감(0057003)과 종료일이 지난 정책은 항상 제외한다.
+     * 정렬 (12/14): 거리 상위 {@link #CANDIDATES}건 안에서 중분류 정책인프라구축(포털·홍보·위원회 등)을 뒤로 미룬다.
+     * regionFirst(분야 버튼으로 온 막연한 질문)면 지역 단계(사용자 시군 전용 → 시도 전용 → 여러 시도·전국)를 거리보다 먼저 본다.
+     * 주제 있는 질문에 지역 단계를 먼저 쓰면 관련 있는 전국 정책이 밀려나 거리순을 유지한다 (12/14 시뮬레이션).
      */
     // ponytail: 필터 후 전체 거리 계산(HNSW 미사용). 4,000건은 수 ms. 수만 건이면 hnsw.iterative_scan 검토.
-    public List<PolicyHit> search(PolicyFilter f, @Nullable String category, float[] queryEmbedding, int topK) {
-        StringBuilder sql = new StringBuilder("""
-                SELECT p.plcy_no, p.plcy_nm, v.content, v.embedding <=> CAST(:q AS vector) AS distance
+    public Found search(PolicyFilter f, @Nullable String category, float[] queryEmbedding, int topK,
+            boolean regionFirst) {
+        Map<String, Object> params = new HashMap<>();
+        StringBuilder sql = new StringBuilder("SELECT p.plcy_no, p.plcy_nm, v.content, v.embedding <=> CAST(:q AS vector) AS distance, "
+                + regionTier(f, params) + " AS tier, "
+                + "COALESCE('정책인프라구축' = ANY(string_to_array(p.mclsf_nm, ',')), FALSE) AS infra");
+        sql.append("""
+
                   FROM policy p JOIN policy_vector v ON v.id = p.plcy_no
                  WHERE p.aply_prd_se_cd IS DISTINCT FROM '0057003'
                    AND (p.aply_end_ymd IS NULL OR p.aply_end_ymd >= CURRENT_DATE)
                 """);
-        Map<String, Object> params = new HashMap<>();
         params.put("q", Arrays.toString(queryEmbedding));
         if (f.age() != null) {
             sql.append(" AND (p.min_age IS NULL OR p.min_age <= :age) AND (p.max_age IS NULL OR p.max_age >= :age)");
@@ -112,12 +129,34 @@ public class PolicyRepository {
             sql.append(" AND :category = ANY(string_to_array(p.lclsf_nm, ','))");
             params.put("category", category);
         }
-        sql.append(" ORDER BY distance LIMIT :topK");
+        String order = regionFirst ? "tier, distance" : "distance";
+        String ranked = "SELECT * FROM (SELECT f.*, COUNT(*) FILTER (WHERE tier = 0) OVER () AS city_only FROM ("
+                + sql + ") f ORDER BY " + order + " LIMIT :candidates) c ORDER BY infra, " + order + " LIMIT :topK";
+        params.put("candidates", CANDIDATES);
         params.put("topK", topK);
-        return jdbcClient.sql(sql.toString()).params(params)
-                .query((rs, i) -> new PolicyHit(rs.getString("plcy_no"), rs.getString("plcy_nm"),
-                        rs.getString("content"), rs.getDouble("distance")))
+        List<Row> rows = jdbcClient.sql(ranked).params(params)
+                .query((rs, i) -> new Row(new PolicyHit(rs.getString("plcy_no"), rs.getString("plcy_nm"),
+                        rs.getString("content"), rs.getDouble("distance")), rs.getLong("city_only")))
                 .list();
+        return new Found(rows.stream().map(Row::hit).toList(), rows.isEmpty() ? 0 : rows.getFirst().cityOnly());
+    }
+
+    /** 0: 지역 행이 모두 사용자 시군, 1: 모두 사용자 시도, 2: 그 밖 (여러 시도·전국, 지역 행 없음, 지역을 말하지 않음) */
+    private static String regionTier(PolicyFilter f, Map<String, Object> params) {
+        if (f.regionPatterns().isEmpty()) {
+            return "2";
+        }
+        String cityOnly = "FALSE";
+        if (!f.cityCodes().isEmpty()) {
+            cityOnly = "NOT EXISTS (SELECT 1 FROM policy_region r WHERE r.plcy_no = p.plcy_no"
+                    + " AND NOT r.zip_cd = ANY (ARRAY[:cities]))";
+            params.put("cities", f.cityCodes());
+        }
+        params.put("sido", f.regionPatterns().getFirst().substring(0, 2) + "%");
+        return "CASE WHEN NOT EXISTS (SELECT 1 FROM policy_region r WHERE r.plcy_no = p.plcy_no) THEN 2"
+                + " WHEN " + cityOnly + " THEN 0"
+                + " WHEN NOT EXISTS (SELECT 1 FROM policy_region r WHERE r.plcy_no = p.plcy_no AND r.zip_cd NOT LIKE :sido)"
+                + " THEN 1 ELSE 2 END";
     }
 
     /** plcy_no 순서를 유지해서 돌려준다 */

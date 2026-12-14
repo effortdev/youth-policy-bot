@@ -24,6 +24,11 @@ public record PolicyFilter(
         List<String> notes,
         List<String> invented) {
 
+    /** 사용자가 말한 시군구 코드 (시도 전체 "41000"·"30%"는 빼고). 시도만 말했으면 비어 있다 */
+    public List<String> cityCodes() {
+        return regionPatterns.stream().filter(p -> !p.endsWith("000") && !p.contains("%")).toList();
+    }
+
     private static final int MIN_AGE = 15;
     private static final int MAX_AGE = 60;
     private static final Pattern MARRIAGE_WORD = Pattern.compile("기혼|결혼|신혼|미혼|싱글|배우자|아내|남편|와이프|부부");

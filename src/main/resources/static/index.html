@@ -19,7 +19,7 @@
   .card { border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin: 8px 0; }
   .card .name { font-weight: 600; }
   .card .meta { color: #444; font-size: 0.92rem; margin: 4px 0; }
-  .card .notice { color: #9c4221; font-size: 0.92rem; }
+  .notice, .card .notice { color: #9c4221; font-size: 0.92rem; }
   .timing, .error { font-size: 0.85rem; color: #777; }
   .error { color: #c53030; }
 </style>
@@ -62,7 +62,10 @@
       if (current === es) handler(JSON.parse(ev.data));
     });
 
-    on('understood', d => turn.append(el('div', 'understood', '이렇게 이해했어요: ' + d.text)));
+    on('understood', d => {
+      turn.append(el('div', 'understood', '이렇게 이해했어요: ' + d.text));
+      if (d.notice) turn.append(el('div', 'notice', d.notice));
+    });
     on('choices', list => {
       const box = el('div', 'choices');
       box.append(el('div', null, '어떤 분야가 궁금하세요?'));

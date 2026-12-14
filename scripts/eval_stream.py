@@ -11,7 +11,9 @@ import urllib.request
 
 from eval_answer import QUESTIONS
 
-NO_TOPIC = ["받을 수 있는 거 있어?", "26살 서울 사는데 받을 수 있는 거 있어?"]
+# 회귀 세트: 분야 버튼(choices)이 나와야 하는 막연한 질문. 뒤의 두 개는 12/14 사용자 보고
+NO_TOPIC = ["받을 수 있는 거 있어?", "26살 서울 사는데 받을 수 있는 거 있어?",
+            "안양에서 지원하는 정책들 알려줘", "정책 어떤게있지"]
 
 
 def stream(base, message):
