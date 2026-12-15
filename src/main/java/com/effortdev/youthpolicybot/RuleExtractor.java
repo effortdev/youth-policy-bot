@@ -69,11 +69,15 @@ public class RuleExtractor {
     private final Set<String> topicWords;
     /** 한 글자 주제어 (어절 단위 일치) */
     private final Pattern singleCharTopic;
+    /** 띄어 쓴 주제 표현 ("가게_차리": _ 자리에 공백이 있어도 없어도 일치) */
+    private final Pattern phraseTopic;
 
     public RuleExtractor(RegionCodes regions) {
         this.regions = regions;
         List<String> words = loadTopicWords();
-        this.topicWords = Set.copyOf(words.stream().filter(w -> w.length() > 1).toList());
+        this.topicWords = Set.copyOf(words.stream().filter(w -> w.length() > 1 && !w.contains("_")).toList());
+        List<String> phrases = words.stream().filter(w -> w.contains("_")).map(w -> w.replace("_", "\\s*")).toList();
+        this.phraseTopic = Pattern.compile(phrases.isEmpty() ? "(?!)" : String.join("|", phrases));
         String singles = String.join("|", words.stream().filter(w -> w.length() == 1).toList());
         this.singleCharTopic = Pattern.compile("(?<![가-힣A-Za-z0-9])(?:" + (singles.isEmpty() ? "(?!)" : singles)
                 + ")(?=$|[\\s?!.,~]|" + PARTICLES + ")");
@@ -148,6 +152,7 @@ public class RuleExtractor {
         String rest = strip(message, false);
         return topicWords.stream().anyMatch(rest::contains)
                 || singleCharTopic.matcher(rest).find()
+                || phraseTopic.matcher(rest).find()
                 || MARRIED.matcher(rest).find()
                 || PolicyFilter.JOB_RULES.stream().anyMatch(rule -> rule.getKey().matcher(rest.replaceAll("\\s", "")).find());
     }

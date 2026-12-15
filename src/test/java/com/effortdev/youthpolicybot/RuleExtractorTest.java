@@ -167,4 +167,11 @@ class RuleExtractorTest {
         assertThat(RULES.hasTopic("모집 중인 거 있어?")).isFalse();
         assertThat(RULES.hasTopic("결혼 장려금")).isTrue();
     }
+
+    @Test
+    void spacedPhraseTopicMatchesWithOrWithoutSpace() {
+        assertThat(RULES.hasTopic("가게 차리려는데 초기 자금 지원")).isTrue();
+        assertThat(RULES.hasTopic("가게차리고 싶어")).isTrue();
+        assertThat(RULES.hasTopic("이 가게 어디야")).isFalse();
+    }
 }
