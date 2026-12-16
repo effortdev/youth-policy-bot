@@ -14,7 +14,7 @@
 | 자격 정보 | Java 정책 카드: 나이, 소득, 신청기간, 링크, 거주지-등록지역 안내, 소득 비교 불가 안내 | 실험 7 |
 
 - API: `/api/policy`(텍스트), `/api/policy/debug`(시간·카드·LLM 질문), `/api/policy/cards`(LLM 없이 카드만), `/api/policy/extract`, `/api/policy/search`
-- 실험 기록: `docs/experiments.md` 실험 1~12
+- 실험 기록: `docs/experiments.md` 실험 1~13
 
 ## 남은 문제
 

@@ -7,11 +7,14 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ClassPathResource;
@@ -69,17 +72,31 @@ public class RuleExtractor {
     private final Set<String> topicWords;
     /** 한 글자 주제어 (어절 단위 일치) */
     private final Pattern singleCharTopic;
-    /** 띄어 쓴 주제 표현 ("가게_차리": _ 자리에 공백이 있어도 없어도 일치) */
-    private final Pattern phraseTopic;
+    /** 띄어 쓴 주제 표현 ("가게_차리": _ 자리에 공백이 있어도 없어도 일치). 키는 사전에 적힌 형태 */
+    private final Map<String, Pattern> phraseTopics;
+    /** 확인용 단어 (실험 13): "헬스=운동,체육,피트니스". 정책 쪽 말이 사용자 말과 다를 때만 적는다 */
+    private final Map<String, List<String>> checkWords;
+
+    /** 질문에서 찾은 주제어(word: 질문에 쓰인 그대로)와 그 확인용 단어 */
+    public record TopicTerm(String word, List<String> checks) {
+    }
 
     public RuleExtractor(RegionCodes regions) {
         this.regions = regions;
-        List<String> words = loadTopicWords();
+        List<String> tokens = loadTopicWords();
+        this.checkWords = tokens.stream().filter(t -> t.contains("="))
+                .collect(Collectors.toUnmodifiableMap(t -> t.substring(0, t.indexOf('=')),
+                        t -> List.of(t.substring(t.indexOf('=') + 1).split(","))));
+        List<String> words = tokens.stream().map(t -> t.contains("=") ? t.substring(0, t.indexOf('=')) : t).toList();
         this.topicWords = Set.copyOf(words.stream().filter(w -> w.length() > 1 && !w.contains("_")).toList());
-        List<String> phrases = words.stream().filter(w -> w.contains("_")).map(w -> w.replace("_", "\\s*")).toList();
-        this.phraseTopic = Pattern.compile(phrases.isEmpty() ? "(?!)" : String.join("|", phrases));
-        String singles = String.join("|", words.stream().filter(w -> w.length() == 1).toList());
-        this.singleCharTopic = Pattern.compile("(?<![가-힣A-Za-z0-9])(?:" + (singles.isEmpty() ? "(?!)" : singles)
+        this.phraseTopics = words.stream().filter(w -> w.contains("_"))
+                .collect(Collectors.toUnmodifiableMap(w -> w, w -> Pattern.compile(w.replace("_", "\\s*"))));
+        this.singleCharTopic = singleChar(words.stream().filter(w -> w.length() == 1).toList());
+    }
+
+    /** 한 글자 단어는 어절 단위로만 (앞: 문장 시작·공백 등, 뒤: 문장 끝·공백·조사). "모집"의 "집"은 아니다 */
+    private static Pattern singleChar(List<String> words) {
+        return Pattern.compile("(?<![가-힣A-Za-z0-9])(?:" + (words.isEmpty() ? "(?!)" : String.join("|", words))
                 + ")(?=$|[\\s?!.,~]|" + PARTICLES + ")");
     }
 
@@ -152,9 +169,44 @@ public class RuleExtractor {
         String rest = strip(message, false);
         return topicWords.stream().anyMatch(rest::contains)
                 || singleCharTopic.matcher(rest).find()
-                || phraseTopic.matcher(rest).find()
+                || phraseTopics.values().stream().anyMatch(p -> p.matcher(rest).find())
                 || MARRIED.matcher(rest).find()
                 || PolicyFilter.JOB_RULES.stream().anyMatch(rule -> rule.getKey().matcher(rest.replaceAll("\\s", "")).find());
+    }
+
+    /** 실험 13: 질문에 걸린 사전 주제어. 직업·기혼 규칙으로만 잡힌 주제는 넣지 않는다 (확인할 단어가 없다) */
+    public List<TopicTerm> topicTerms(String message) {
+        String rest = strip(message, false);
+        List<TopicTerm> terms = new ArrayList<>();
+        topicWords.stream().filter(rest::contains).sorted(Comparator.comparingInt(rest::indexOf))
+                .forEach(w -> terms.add(term(w, w)));
+        Matcher single = singleCharTopic.matcher(rest);
+        while (single.find()) {
+            terms.add(term(single.group(), single.group()));
+        }
+        phraseTopics.forEach((key, p) -> {
+            Matcher m = p.matcher(rest);
+            if (m.find()) {
+                terms.add(term(m.group(), key));
+            }
+        });
+        return List.copyOf(terms);
+    }
+
+    private TopicTerm term(String word, String key) {
+        return new TopicTerm(word, checkWords.getOrDefault(key, List.of()));
+    }
+
+    /** 실험 13: 검색 문장 뒤에 확인용 단어를 붙인다 ("헬스"가 임베딩에서 "건강"에 더 가까워서) */
+    public String expand(String query) {
+        List<String> extra = topicTerms(query).stream().flatMap(t -> t.checks().stream()).distinct().toList();
+        return extra.isEmpty() ? query : query + " " + String.join(" ", extra);
+    }
+
+    /** 텍스트에 주제어나 확인용 단어가 하나라도 있는가. 한 글자 단어는 hasTopic과 같은 경계 규칙 */
+    public static boolean mentions(String text, List<TopicTerm> terms) {
+        return terms.stream().flatMap(t -> Stream.concat(Stream.of(t.word()), t.checks().stream()))
+                .anyMatch(w -> w.length() == 1 ? singleChar(List.of(w)).matcher(text).find() : text.contains(w));
     }
 
     /** topicalToo면 기혼·직업 표현도 지운다 (stripConditions), 아니면 남긴다 (hasTopic) */

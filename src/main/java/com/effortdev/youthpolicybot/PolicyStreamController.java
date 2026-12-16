@@ -93,12 +93,15 @@ public class PolicyStreamController {
         return result;
     }
 
-    /** notice: 시군 전용 정책이 없을 때 안내 (12/14). 없으면 넣지 않는다 */
+    /** notice: 시군 전용 정책이 없을 때 안내 (12/14). topicNotice: 결과에 주제어가 없을 때 안내 (실험 13). 없으면 넣지 않는다 */
     private static Map<String, Object> understood(PolicyAnswerService.Prepared p) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("text", p.understood());
         if (p.notice() != null) {
             data.put("notice", p.notice());
+        }
+        if (p.topicNotice() != null) {
+            data.put("topicNotice", p.topicNotice());
         }
         return data;
     }

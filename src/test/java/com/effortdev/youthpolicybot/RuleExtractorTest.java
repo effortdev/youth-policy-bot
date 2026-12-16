@@ -2,6 +2,8 @@ package com.effortdev.youthpolicybot;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 class RuleExtractorTest {
@@ -173,5 +175,30 @@ class RuleExtractorTest {
         assertThat(RULES.hasTopic("가게 차리려는데 초기 자금 지원")).isTrue();
         assertThat(RULES.hasTopic("가게차리고 싶어")).isTrue();
         assertThat(RULES.hasTopic("이 가게 어디야")).isFalse();
+    }
+
+    // 실험 13: 사용자 말과 정책 쪽 말이 다를 때 "확인용 단어"로 검색을 넓히고 결과를 확인한다
+    @Test
+    void topicTermsCarryCheckWordsFromDictionary() {
+        assertThat(RULES.topicTerms("헬스장 이용료 지원"))
+                .containsExactly(new RuleExtractor.TopicTerm("헬스", List.of("운동", "체육", "피트니스")));
+        assertThat(RULES.topicTerms("가게 차리려는데 초기 자금 지원"))
+                .containsExactly(new RuleExtractor.TopicTerm("가게 차리", List.of("창업", "소상공인")));
+        assertThat(RULES.topicTerms("월세 지원")).containsExactly(new RuleExtractor.TopicTerm("월세", List.of()));
+        assertThat(RULES.topicTerms("백수인데 돈 주는 거 있음?")).isEmpty();
+    }
+
+    @Test
+    void expandAppendsCheckWordsOnly() {
+        assertThat(RULES.expand("헬스장 이용료 지원")).isEqualTo("헬스장 이용료 지원 운동 체육 피트니스");
+        assertThat(RULES.expand("월세 지원")).isEqualTo("월세 지원");
+    }
+
+    @Test
+    void mentionsUsesSingleCharBoundary() {
+        List<RuleExtractor.TopicTerm> house = RULES.topicTerms("집 구하는데 지원 있어?");
+        assertThat(RuleExtractor.mentions("청년 참여자 모집 공고", house)).isFalse();
+        assertThat(RuleExtractor.mentions("내 집 마련 지원", house)).isTrue();
+        assertThat(RuleExtractor.mentions("공공임대주택 공급", house)).isTrue();
     }
 }

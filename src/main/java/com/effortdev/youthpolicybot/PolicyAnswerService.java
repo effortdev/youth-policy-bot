@@ -3,7 +3,9 @@ package com.effortdev.youthpolicybot;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.chat.client.ChatClient;
@@ -68,11 +70,13 @@ public class PolicyAnswerService {
             long elapsedMs) {
     }
 
-    public record SearchResponse(String understood, @Nullable String notice, List<PolicyRepository.PolicyHit> hits) {
+    public record SearchResponse(String understood, @Nullable String notice, @Nullable String topicNotice,
+            List<PolicyRepository.PolicyHit> hits) {
     }
 
     /** 답변과 단계별 시간. Ollama 값: 프롬프트 토큰·평가 시간, 생성 토큰·시간, 모델 로딩, 전체 */
-    public record CardsResponse(String understood, @Nullable String notice, List<PolicyCard> cards) {
+    public record CardsResponse(String understood, @Nullable String notice, @Nullable String topicNotice,
+            List<PolicyCard> cards) {
     }
 
     public record Answer(String text, String variant, String understood, String llmQuestion, List<PolicyCard> cards,
@@ -87,28 +91,29 @@ public class PolicyAnswerService {
     /**
      * 스트리밍 전 준비 (1초 안): 이해한 조건, 카드, 분야 선택지, LLM 요청.
      * 주제 없는 질문이면 검색이 제각각이므로(실험 9) 검색과 LLM 없이 choices만 돌려준다. request가 null이면 LLM을 부르지 않는다.
+     * topicNotice가 있으면(실험 13) 관련 없는 정책을 LLM이 소개하지 않도록 안내와 카드만 보여 준다.
      */
-    public record Prepared(String understood, @Nullable String notice, List<PolicyCard> cards, List<String> choices,
+    public record Prepared(String understood, @Nullable String notice, @Nullable String topicNotice,
+            List<PolicyCard> cards, List<String> choices,
             ChatClient.@Nullable ChatClientRequestSpec request) {
     }
 
     public Prepared prepare(String message, @Nullable String category) {
         Extraction extraction = extract(message);
         if (category == null && !rules.hasTopic(message)) {
-            return new Prepared(extraction.understood(), null, List.of(), CATEGORIES, null);
+            return new Prepared(extraction.understood(), null, null, List.of(), CATEGORIES, null);
         }
         // 분야 버튼으로 온 막연한 질문만 지역 단계를 거리보다 먼저 본다 (12/14)
         boolean buttonOnly = category != null && !rules.hasTopic(message);
-        String query = category == null ? message : category + " " + message;
-        SearchResponse found = search(extraction.filter(), category, query, buttonOnly);
+        SearchResponse found = search(extraction.filter(), category, message, buttonOnly);
         List<PolicyCard> cards = cards(found, extraction.filter());
-        if (found.hits().isEmpty()) {
-            return new Prepared(extraction.understood(), found.notice(), cards, List.of(), null);
+        if (found.hits().isEmpty() || found.topicNotice() != null) {
+            return new Prepared(extraction.understood(), found.notice(), found.topicNotice(), cards, List.of(), null);
         }
         String context = repository.findByIds(ids(found)).stream().map(Policy::coreText)
                 .collect(Collectors.joining("\n\n"));
         String question = buttonOnly ? category + " 정책" : llmQuestion(message, extraction.conditions());
-        return new Prepared(extraction.understood(), found.notice(), cards, List.of(), request(context, question));
+        return new Prepared(extraction.understood(), found.notice(), null, cards, List.of(), request(context, question));
     }
 
     public Extraction extract(String message) {
@@ -127,7 +132,7 @@ public class PolicyAnswerService {
     public CardsResponse cards(String message) {
         Extraction extraction = extract(message);
         SearchResponse found = search(extraction.filter(), message);
-        return new CardsResponse(found.understood(), found.notice(), cards(found, extraction.filter()));
+        return new CardsResponse(found.understood(), found.notice(), found.topicNotice(), cards(found, extraction.filter()));
     }
 
     public Answer ask(String message) {
@@ -140,6 +145,10 @@ public class PolicyAnswerService {
         if (found.hits().isEmpty()) {
             return new Answer(understood + "\n\n조건에 맞는 정책을 찾지 못했어요.", variant(), found.understood(), "", cards,
                     extraction.elapsedMs(), searchMs, null, null, null, null, null, null);
+        }
+        if (found.topicNotice() != null) {
+            return new Answer(understood + "\n" + found.topicNotice() + "\n\n" + cardsText(cards), variant(),
+                    found.understood(), "", cards, extraction.elapsedMs(), searchMs, null, null, null, null, null, null);
         }
 
         String context = coreContext
@@ -168,10 +177,31 @@ public class PolicyAnswerService {
         return search(filter, null, message, false);
     }
 
-    private SearchResponse search(PolicyFilter filter, @Nullable String category, String query, boolean regionFirst) {
+    /** 실험 13: 질문에 걸린 주제어의 확인용 단어를 붙여 임베딩하고, 상위 결과에 주제어가 있는지 확인한다 */
+    private SearchResponse search(PolicyFilter filter, @Nullable String category, String message, boolean regionFirst) {
+        String query = rules.expand(category == null ? message : category + " " + message);
         PolicyRepository.Found found = repository.search(filter, category, embeddingModel.embed(query), topK, regionFirst);
-        String notice = found.hits().isEmpty() ? null : regionNotice(filter, found.cityOnly());
-        return new SearchResponse(filter.understood(), notice, found.hits());
+        if (found.hits().isEmpty()) {
+            return new SearchResponse(filter.understood(), null, null, found.hits());
+        }
+        String topic = topicNotice(rules.topicTerms(message),
+                repository.findByIds(found.hits().stream().map(PolicyRepository.PolicyHit::plcyNo).toList()));
+        return new SearchResponse(filter.understood(), regionNotice(filter, found.cityOnly()), topic, found.hits());
+    }
+
+    /** 주제어가 있는데 결과 어디에도(정책명·키워드·분류·설명·지원내용) 주제어와 확인용 단어가 없으면 안내 */
+    static @Nullable String topicNotice(List<RuleExtractor.TopicTerm> terms, List<Policy> policies) {
+        if (terms.isEmpty() || policies.isEmpty()) {
+            return null;
+        }
+        String text = policies.stream()
+                .flatMap(p -> Stream.of(p.plcyNm(), p.plcyKywdNm(), p.lclsfNm(), p.mclsfNm(), p.plcyExplnCn(), p.plcySprtCn()))
+                .filter(Objects::nonNull).collect(Collectors.joining(" "));
+        if (RuleExtractor.mentions(text, terms)) {
+            return null;
+        }
+        String words = terms.stream().map(RuleExtractor.TopicTerm::word).distinct().collect(Collectors.joining("·"));
+        return "※ '" + words + "' 관련 정책을 찾지 못했어요. 비슷한 정책을 보여드려요";
     }
 
     /** 거주지-등록지역 비교와 소득 비교 가능 여부는 Java가 판단한다 */

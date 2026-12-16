@@ -56,6 +56,7 @@
     const sentAt = performance.now();
     let answer = null;
     let firstTokenAt = null;
+    let topicNotice = null;
 
     // 각 핸들러는 자기 turn에만 쓴다. 닫힌 스트림의 늦은 이벤트는 버린다
     const on = (name, handler) => es.addEventListener(name, ev => {
@@ -65,6 +66,7 @@
     on('understood', d => {
       turn.append(el('div', 'understood', '이렇게 이해했어요: ' + d.text));
       if (d.notice) turn.append(el('div', 'notice', d.notice));
+      topicNotice = d.topicNotice || null;
     });
     on('choices', list => {
       const box = el('div', 'choices');
@@ -82,8 +84,13 @@
         turn.append(el('div', 'answer', '조건에 맞는 정책을 찾지 못했어요.'));
         return;
       }
-      answer = el('div', 'answer pending', '답변 작성 중…');
-      turn.append(answer);
+      // 결과에 주제어가 없으면(실험 13) LLM 답변 없이 안내와 카드만
+      if (topicNotice) {
+        turn.append(el('div', 'notice', topicNotice));
+      } else {
+        answer = el('div', 'answer pending', '답변 작성 중…');
+        turn.append(answer);
+      }
       cards.forEach(c => turn.append(card(c)));
     });
     on('token', d => {
